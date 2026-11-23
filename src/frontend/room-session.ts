@@ -171,6 +171,7 @@ export class RoomSession {
     this.clearLogEventHandlers.add(handler);
   }
 
+  // TODO: remove this once this.socket is guaranteed to be non-null
   private requireSocket(): Socket {
     if (!this.socket) {
       throw new Error("Socket is not initialized yet");
@@ -185,18 +186,14 @@ export class RoomSession {
     request: ReqT,
   ): Promise<ResT> {
     {
-      if (!this.socket) {
-        throw new Error("Socket is not initialized yet");
-      }
-
-      this.socket.emit(requestType, request);
+      this.requireSocket().emit(requestType, request);
 
       const outputPromise = new Promise<ResT>((resolve, reject) => {
         const responseHandler = (response: ResT) => {
           resolve(response);
-          this.socket?.off(responseType, responseHandler);
+          this.requireSocket().off(responseType, responseHandler);
         };
-        this.socket?.on(responseType, responseHandler);
+        this.requireSocket().on(responseType, responseHandler);
       });
 
       return outputPromise;
