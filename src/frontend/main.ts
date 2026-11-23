@@ -16,7 +16,6 @@ import type {
     PointerState,
     Stats,
     RoomStateDto,
-    PlayerDto,
     MoveDto,
     RTCPeerSlot,
     ClientRoomObject,
@@ -228,9 +227,8 @@ const vueApp = createApp(defineComponent({
             
             selectedCharacter: null as Character | null,
             roomSession: new RoomSession() as RoomSession,
-            users: {} as Users,
             roomLoadId: 0,
-            currentRoom: null as ClientRoom | null,
+            currentRoom: null as ClientRoom | null, // TODO: remove so that we keep roomSession.state.currentRoom as the single source of truth
             isRoomObjectEditorVisible: false,
             myUserID: null as string | null,
             myPrivateUserID: null as string | null,
@@ -636,7 +634,6 @@ const vueApp = createApp(defineComponent({
         async updateRoomState(dto: RoomStateDto)
         {
             const roomDto = dto.currentRoom
-            const usersDto = dto.connectedUsers
             const streamsDto = dto.streams
 
             this.jankenState = dto.jankenState
@@ -654,12 +651,9 @@ const vueApp = createApp(defineComponent({
                 this.currentRoom.specialObjects[1].value = dto.coinCounter;
             }
 
-            this.users = {};
-
-            for (const userDto of usersDto)
+            for (const user of Object.values(this.roomSession.state.users))
             {
-                const user = this.addUser(userDto);
-                if(previousRoomId != this.currentRoom.id && user.message)
+                if (previousRoomId != this.currentRoom.id && user.message)
                     await this.displayUserMessage(user, user.message);
             }
             this.setMentionRegexObjects()
@@ -772,14 +766,11 @@ const vueApp = createApp(defineComponent({
                 this.connectionRefused = true;
             });
 
-            this.roomSession.socket.on("server-update-current-room-state", async (dto: RoomStateDto) =>
-            {
-                await this.updateRoomState(dto);
-            });
+            this.roomSession.registerRoomStateUpdateEventHandler(this.updateRoomState);
 
             this.roomSession.socket.on("server-msg", (userId: string, msg: string) =>
             {
-                const user = this.users[userId]
+                const user = this.roomSession.getUser(userId)
                 if (user)
                 {
                     user.isInactive = false;
@@ -810,7 +801,7 @@ const vueApp = createApp(defineComponent({
                 if (!this.currentRoom) return // TS quick fix
                 const { userId, x, y, direction, lastMovement, isInstant, shouldSpinwalk } = dto
 
-                const user = this.users[userId];
+                const user = this.roomSession.getUser(userId)
 
                 user.isInactive = false
 
@@ -834,7 +825,7 @@ const vueApp = createApp(defineComponent({
 
             this.roomSession.socket.on("server-bubble-position", (userId: string, position: Direction) =>
             {
-                const user = this.users[userId];
+                const user = this.roomSession.getUser(userId);
 
                 user.isInactive = false
                 user.bubblePosition = position;
@@ -846,43 +837,43 @@ const vueApp = createApp(defineComponent({
                 () => (this.isWaitingForServerResponseOnMovement = false)
             );
 
-            this.roomSession.socket.on("server-user-joined-room", async (user: PlayerDto) =>
+            this.roomSession.registerUserJoinedRoomEventHandler(() =>
             {
                 if (this.preferences.isLoginSoundEnabled && this.preferences.soundEffectVolume > 0)
                     playSound("login-sound", this.preferences.soundEffectVolume);
-                this.addUser(user);
                 this.updateCanvasObjects();
                 this.isRedrawRequired = true;
             });
 
-            this.roomSession.socket.on("server-user-left-room", (userId: string) =>
+            this.roomSession.registerUserLeftRoomEventHandler(() =>
             {
-                if (userId != this.myUserID) delete this.users[userId];
                 this.updateCanvasObjects();
                 this.isRedrawRequired = true;
             });
 
             this.roomSession.socket.on("server-user-inactive", (userId: string) =>
             {
-                if (!this.users[userId])
+                const user = this.roomSession.getUser(userId);
+                if (!user)
                 {
                     logToServer(this.myUserID + " Received server-user-inactive for non-existing user " + userId)
                     return
                 }
 
-                this.users[userId].isInactive = true;
+                user.isInactive = true;
                 this.isRedrawRequired = true;
             });
 
             this.roomSession.socket.on("server-user-active", (userId: string) =>
             {
-                if (!this.users[userId])
+                const user = this.roomSession.getUser(userId);
+                if (!user)
                 {
                     logToServer(this.myUserID + " Received server-user-active for non-existing user " + userId)
                     return
                 }
 
-                this.users[userId].isInactive = false;
+                user.isInactive = false;
                 this.isRedrawRequired = true;
             });
 
@@ -930,8 +921,9 @@ const vueApp = createApp(defineComponent({
             });
 
             this.roomSession.socket.on("server-character-changed", (userId: string, characterId: string, isAlternateCharacter: boolean) => {
-                this.users[userId].character = characters[characterId]
-                this.users[userId].isAlternateCharacter = isAlternateCharacter
+                const user = this.roomSession.getUser(userId);
+                user.character = characters[characterId]
+                user.isAlternateCharacter = isAlternateCharacter
                 this.isRedrawRequired = true
             })
 
@@ -951,30 +943,6 @@ const vueApp = createApp(defineComponent({
                     this.isRedrawRequired = true;
                 }, 1200)
             })
-        },
-        addUser(userDTO: PlayerDto)
-        {
-            // Check that the characterId is valid (need to use hasOwnProperty() too to make sure that a characterId
-            // like "toString" is not used). If not valid, default to giko
-            const character = characters.hasOwnProperty(userDTO.characterId) ? characters[userDTO.characterId] : characters.giko;
-            const name = userDTO.name != "" ? userDTO.name : this.$t("default_user_name");
-            const newUser = new User(userDTO.id, name, character);
-            newUser.moveImmediatelyToPosition(
-                this.currentRoom!,
-                userDTO.position.x,
-                userDTO.position.y,
-                userDTO.direction
-            );
-            newUser.lastMovement = userDTO.lastMovement;
-            newUser.isInactive = userDTO.isInactive;
-            newUser.message = userDTO.lastRoomMessage;
-            newUser.bubblePosition = userDTO.bubblePosition;
-            newUser.voicePitch = userDTO.voicePitch
-            newUser.isAlternateCharacter = userDTO.isAlternateCharacter
-
-            this.users[userDTO.id] = newUser;
-
-            return newUser;
         },
         playMessageAudio(
             text: string,
@@ -1470,9 +1438,9 @@ const vueApp = createApp(defineComponent({
             }
 
             const userOffset = { x: 0, y: 0 };
-            if (this.myUserID && this.myUserID in this.users)
+            if (this.myUserID && this.myUserID in this.roomSession.state.users)
             {
-                const user = this.users[this.myUserID]
+                const user = this.roomSession.getUser(this.myUserID);
 
                 userOffset.x -= this.getCanvasScale() * (user.currentPhysicalPositionX + this.blockWidth/2) - this.canvasDimensions.w / 2,
                     userOffset.y -= this.getCanvasScale() * (user.currentPhysicalPositionY - 60) - this.canvasDimensions.h / 2
@@ -1494,9 +1462,10 @@ const vueApp = createApp(defineComponent({
 
         calculateUserPhysicalPositions(delta: number)
         {
-            for (const id in this.users)
+            for (const id in this.roomSession.state.users)
             {
-                this.users[id].calculatePhysicalPosition(this.currentRoom!, delta);
+                const user = this.roomSession.getUser(id);
+                user.calculatePhysicalPosition(this.currentRoom!, delta);
             }
         },
 
@@ -1605,7 +1574,7 @@ const vueApp = createApp(defineComponent({
                     y: o.y
                 }, objectsByPosition));
 
-                Object.values(this.users)
+                Object.values(this.roomSession.state.users)
                     .sort(compareUserObjects)
                     .forEach(o => addObject({
                         o,
@@ -1631,7 +1600,7 @@ const vueApp = createApp(defineComponent({
                             o,
                             type: "room-object",
                         })),
-                    Object.values(this.users).map(o => ({
+                    Object.values(this.roomSession.state.users).map(o => ({
                         o,
                         type: "user",
                     })),
@@ -1772,9 +1741,9 @@ const vueApp = createApp(defineComponent({
 
         resetBubbleImages()
         {
-            for (const u in this.users)
+            for (const u in this.roomSession.state.users)
             {
-                this.users[u].bubbleImage = null;
+                this.roomSession.state.users[u].bubbleImage = null;
             }
             this.isRedrawRequired = true;
         },
@@ -1999,7 +1968,7 @@ const vueApp = createApp(defineComponent({
             
             if (!this.preferences.isIdleAnimationDisabled)
             {
-                if(animateObjects(this.canvasObjects, this.users))
+                if (animateObjects(this.canvasObjects, this.roomSession.state.users))
                     this.isRedrawRequired = true
                 
                 // apply animation logic
@@ -2007,13 +1976,13 @@ const vueApp = createApp(defineComponent({
                 if (furimukuJizou)
                 {
                     const object = furimukuJizou.o as ClientRoomObject
-                    if (animateJizou(object, this.users))
+                    if (animateJizou(object, this.roomSession.state.users))
                         this.isRedrawRequired = true
                 }
             }
             
             const usersRequiringRedraw = new Set()
-            for (const [userId, user] of Object.entries(this.users))
+            for (const [userId, user] of Object.entries(this.roomSession.state.users))
             {
                 if (user.checkIfRedrawRequired()) usersRequiringRedraw.add(userId)
                 
@@ -2064,7 +2033,7 @@ const vueApp = createApp(defineComponent({
             if (this.isWaitingForServerResponseOnMovement) return;
             if (this.requestedRoomChange) return;
 
-            const currentUser = this.users[this.myUserID!];
+            const currentUser = this.roomSession.getUser(this.myUserID!);
 
             if (currentUser.isWalking) return;
 
@@ -2098,7 +2067,7 @@ const vueApp = createApp(defineComponent({
         },
         forcePhysicalPositionRefresh()
         {
-            for (const u of Object.values(this.users))
+            for (const u of Object.values(this.roomSession.state.users))
                 u.moveImmediatelyToPosition(
                     this.currentRoom!,
                     u.logicalPositionX,
@@ -2110,10 +2079,11 @@ const vueApp = createApp(defineComponent({
         },
         sendNewPositionToServer(direction: Direction)
         {
+            const currentUser = this.roomSession.getUser(this.myUserID!);
             if (
                 this.isLoadingRoom ||
                 this.isWaitingForServerResponseOnMovement ||
-                (this.users[this.myUserID!] && this.users[this.myUserID!].isWalking)
+                (currentUser && currentUser.isWalking)
             )
                 return;
 
@@ -2150,7 +2120,7 @@ const vueApp = createApp(defineComponent({
             else
             {
                 // If the user has already cleared their bubble, avoid sending any more empty messages.
-                if (message || this.users[this.myUserID!].message)
+                if (message || this.roomSession.getUser(this.myUserID!).message)
                     this.roomSession.sendMessage(message);
                 inputTextbox.focus()
             }
@@ -2609,7 +2579,7 @@ const vueApp = createApp(defineComponent({
                     && newStream.userId
                     && newStream.userId != this.myUserID)
                 {
-                    const streamUser = this.users[newStream.userId]
+                    const streamUser = this.roomSession.getUser(newStream.userId)
                     const message = this.$t("msg.stream_start_notification", {userName: streamUser.name})
 
                     const notification = await this.displayNotification(message, this.getAvatarSpriteForUser(newStream.userId), newStream.userId)
@@ -3286,9 +3256,9 @@ const vueApp = createApp(defineComponent({
             }
             
             this.usernameMentionRegexObject = null
-            if (!(this.myUserID! in this.users) || !this.preferences.isNameMentionSoundEnabled) return
+            if (!(this.myUserID! in this.roomSession.state.users) || !this.preferences.isNameMentionSoundEnabled) return
             this.usernameMentionRegexObject = wordsToRegexObject(
-                this.users[this.myUserID!].name.split("◆"))
+                this.roomSession.state.users[this.myUserID!].name.split("◆"))
         },
         markMentions(message: string)
         {
@@ -3409,7 +3379,7 @@ const vueApp = createApp(defineComponent({
         },
         getUserListForListPopup()
         {
-            const output = Object.values(this.users)
+            const output = Object.values(this.roomSession.state.users)
                 .filter(u => u.id != this.myUserID)
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map(u => ({
@@ -3419,7 +3389,7 @@ const vueApp = createApp(defineComponent({
                     isInactive: u.isInactive,
                 }))
             // Add highlighted users that are not in the room anymore
-            if (this.roomSession.state.highlightedUserId && !this.users[this.roomSession.state.highlightedUserId])
+            if (this.roomSession.state.highlightedUserId && !this.roomSession.state.users[this.roomSession.state.highlightedUserId])
                 output.unshift({
                     id: this.roomSession.state.highlightedUserId,
                     name: this.roomSession.state.highlightedUserName || '',
@@ -3537,7 +3507,7 @@ const vueApp = createApp(defineComponent({
                 if (!tab) return // TS quick fix
                 this.detachedStreamTabs[slotId] = tab;
                 const streamSlot = this.streams[slotId];
-                const newTabTitle = this.$t("ui.label_stream", {index: slotId + 1}) + " " + this.users[streamSlot.userId!].name;
+                const newTabTitle = this.$t("ui.label_stream", {index: slotId + 1}) + " " + this.roomSession.state.users[streamSlot.userId!].name;
                 tab.onload = () => {
                     tab.document.title = newTabTitle;
                     tab.document.body.appendChild(videoContainer);
@@ -3590,7 +3560,7 @@ const vueApp = createApp(defineComponent({
         },
         getAvatarSpriteForUser(userId: string)
         {
-            const user = this.users[userId]
+            const user = this.roomSession.getUser(userId);
             if (!user)
             {
                 // I'm handling this case to fix a crash when a user that's streaming with vtuber mode on

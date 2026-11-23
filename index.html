@@ -80,7 +80,7 @@
                                     </tr>
                                     <tr>
                                         <td>{{ $t("ui.infobox_label_user_name") }}</td>
-                                        <td>{{ myUserID && users && users[myUserID] ? users[myUserID].name : '-' }}</td>
+                                        <td>{{ myUserID && roomSession.state.users[myUserID] ? roomSession.state.users[myUserID].name : '-' }}</td>
                                     </tr>
                                     <tr>
                                         <td>{{ $t("ui.infobox_label_user_count") }}</td>
@@ -203,7 +203,7 @@
                         <hr v-if="index != 0" />
                         <div>
                             {{ $t("ui.label_stream", {index: index+1}) }}<span
-                                v-if="streamSlot.isActive" class="stream-title"><username-label :user-id="streamSlot.userId" :room-session="roomSession" :users="users"></username-label>
+                                v-if="streamSlot.isActive" class="stream-title"><username-label :user-id="streamSlot.userId" :room-session="roomSession" :users="roomSession.state.users"></username-label>
                                 <!-- NOTE 2: username component handles cases where the user id is missing in users, but unsure if the ideas mentioned in the note
                                     are still relevant or not.
                                     NOTE: Above, I'm using the null propagator in the `users[streamSlot.userId]?.name` expression for
@@ -394,7 +394,7 @@
                         <janken-slot
                             v-if="game == 'janken' && jankenState"
                             :janken-state="jankenState"
-                            :users="users"
+                            :users="roomSession.state.users"
                             :room-session="roomSession"
                             ></janken-slot>
                     </template>

@@ -4,12 +4,16 @@ import type {
   ClientRoom,
   Direction,
   ListedRoom,
+  PlayerDto,
   RoomStateDto,
   Stats,
   StreamSlotDto,
   Users,
 } from "./types";
 import { postJson } from "./utils";
+import { characters } from "./character";
+import { t } from "i18next";
+import User from "./user";
 
 export interface ConnectToServerResult {
   userId: string;
@@ -22,14 +26,14 @@ export interface ConnectToServerResult {
 
 export class RoomSession {
   state: {
-    users: Users;
+    users: Users; // TODO: make `users` live, now it's defined but never populated (needed for stream slots component)
     currentRoom: ClientRoom | null;
-    streams: StreamSlotDto[];
-    serverStats: Stats;
+    streams: StreamSlotDto[]; // TODO: keep `streams` updated when their state change on the server side
+    serverStats: Stats; // TODO: populate
     highlightedUserId: string | null;
     highlightedUserName: string | null;
-    ignoredUserIds: Set<string>;
-    connectionLost: boolean;
+    ignoredUserIds: Set<string>; // TODO: populate
+    connectionLost: boolean; // TODO: populate
   };
   socket: Socket | null = null;
   myUserID: string | null = null;
@@ -40,6 +44,11 @@ export class RoomSession {
     (userId: string | null, userName: string | null) => void
   >();
   private readonly clearLogEventHandlers = new Set<() => void>();
+  private readonly userJoinedRoomEventHandlers = new Set<(user: PlayerDto) => void>();
+  private readonly userLeftRoomEventHandlers = new Set<(userId: string) => void>();
+  // TODO: split the room state updated event into more granulare events (streams updates, user updates, etc.)
+  //       it's silly to recreate the user state even if for example only the janken status has changed.
+  private readonly roomStateUpdateEventHandlers = new Set<(dto: RoomStateDto) => void>();
 
   constructor() {
     this.state = {
@@ -98,6 +107,11 @@ export class RoomSession {
     this.state.currentRoom = initialRoomState.currentRoom as ClientRoom;
     this.state.streams = initialRoomState.streams;
 
+    this.state.users = {};
+    for (const user of initialRoomState.connectedUsers) {
+      this.addUser(user);
+    }
+
     return {
       userId: this.myUserID,
       privateUserId: this.myPrivateUserID,
@@ -121,6 +135,42 @@ export class RoomSession {
       closeOnBeforeunload: false,
     });
     this.state.connectionLost = false;
+
+    this.socket.on("server-user-joined-room", (user: PlayerDto) => {
+      this.addUser(user);
+
+      for (const handler of this.userJoinedRoomEventHandlers) {
+        handler(user);
+      }
+    });
+
+    this.socket.on("server-user-left-room", (userId: string) => {
+      if (userId != this.myUserID) delete this.state.users[userId];
+
+      for (const handler of this.userLeftRoomEventHandlers) {
+        handler(userId);
+      }
+    });
+
+    this.socket.on("server-update-current-room-state", (dto: RoomStateDto) => {
+      this.state.streams = dto.streams;
+      this.state.currentRoom = dto.currentRoom;
+
+      this.state.users = {};
+      for (const user of dto.connectedUsers) {
+        this.addUser(user);
+      }
+
+      for (const handler of this.roomStateUpdateEventHandlers) {
+        handler(dto);
+      }
+    });
+  }
+
+  registerRoomStateUpdateEventHandler(
+    handler: (dto: RoomStateDto) => void,
+  ) {
+    this.roomStateUpdateEventHandlers.add(handler);
   }
 
   sendMessage(message: string) {
@@ -206,5 +256,48 @@ export class RoomSession {
       "server-room-list",
       {},
     );
+  }
+
+  registerUserJoinedRoomEventHandler(
+    handler: (user: PlayerDto) => void,
+  ) {
+    this.userJoinedRoomEventHandlers.add(handler);
+  }
+
+  registerUserLeftRoomEventHandler(
+    handler: (userId: string) => void,
+  ) {
+    this.userLeftRoomEventHandlers.add(handler);
+  }
+
+  addUser(userDTO: PlayerDto)
+  {
+      // Check that the characterId is valid (need to use hasOwnProperty() too to make sure that a characterId
+      // like "toString" is not used). If not valid, default to giko
+      const character = characters.hasOwnProperty(userDTO.characterId) ? characters[userDTO.characterId] : characters.giko;
+      const name = userDTO.name != "" ? userDTO.name : t("default_user_name");
+      const newUser = new User(userDTO.id, name, character);
+      // TODO: remove `if` guard once state.currentRoom is guaranteed to be non-null
+      if (this.state.currentRoom)
+        newUser.moveImmediatelyToPosition(
+            this.state.currentRoom,
+            userDTO.position.x,
+            userDTO.position.y,
+            userDTO.direction
+        );
+      newUser.lastMovement = userDTO.lastMovement;
+      newUser.isInactive = userDTO.isInactive;
+      newUser.message = userDTO.lastRoomMessage;
+      newUser.bubblePosition = userDTO.bubblePosition;
+      newUser.voicePitch = userDTO.voicePitch
+      newUser.isAlternateCharacter = userDTO.isAlternateCharacter
+
+      this.state.users[userDTO.id] = newUser;
+
+      return newUser;
+  }
+
+  getUser(userId: string): User | undefined {
+    return this.state.users[userId];
   }
 }
