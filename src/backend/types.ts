@@ -1,5 +1,4 @@
 export * from '../common/common-types.js'
-import { Janus } from 'janus-videoroom-client';
 import type { Room, JankenStateDto } from '../common/common-types.js'
 
 import { Player } from "./users.js";
@@ -7,16 +6,14 @@ import { Player } from "./users.js";
 export interface Participant
 {
     user: Player;
-    janusHandle: any;
 }
 
 export interface StreamSlot
 {
     streamId: number,
-    janusServer: JanusServer | null,
-    janusSession: any,
-    janusRoomIntName: number | null,
-    janusRoomName: string | null,
+    streamKey: string | null, // see makeStreamKey() in media-gateway.ts
+    gatewayId: string | null,
+    publisherSessionId: string | null, // gateway session of the connected publisher, if any
     isActive: boolean,
     isReady: boolean,
     withSound: boolean | null,
@@ -27,12 +24,6 @@ export interface StreamSlot
     allowedListenerIDs: string[],
     streamIsVtuberMode: boolean | null,
     isNicoNicoMode: boolean | null,
-}
-
-export interface JanusServer
-{
-    id: string;
-    client: Janus;
 }
 
 export type RoomStateCollection = {

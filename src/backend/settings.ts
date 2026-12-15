@@ -1,15 +1,21 @@
 import { readFileSync } from "fs"
 import log from "loglevel"
 
+export interface MediaGatewaySettings
+{
+    id: string
+    publicUrl: string // reached by browsers, e.g. https://media1.example.com
+    adminUrl: string // reached by the backend, e.g. http://10.0.0.5:8080
+}
+
 interface PoiPoiSettings
 {
     persistorUrl: string,
     persistorSecret: string,
     enableSSL: boolean,
-    janusServers: { url: string, id: string }[]
-    janusApiSecret: string
-    janusRoomNamePrefix: string
-    janusRoomNameIntPrefix: number
+    mediaGateways: MediaGatewaySettings[]
+    mediaGatewaySecret: string // signs the publish and watch tokens
+    mediaGatewayAdminSecret: string // authenticates the admin API and the webhook
     isBehindProxy: boolean
     restrictLoginByIp: boolean
     abuseIpDBApiKey: string
@@ -37,10 +43,9 @@ export const settings: PoiPoiSettings = {
     persistorUrl: jsonContents.persistorUrl,
     persistorSecret: jsonContents.persistorSecret,
 
-    janusServers: jsonContents.janusServers || [],
-    janusApiSecret: jsonContents.janusApiSecret,
-    janusRoomNamePrefix: jsonContents.janusRoomNamePrefix,
-    janusRoomNameIntPrefix: jsonContents.janusRoomNameIntPrefix,
+    mediaGateways: jsonContents.mediaGateways || [],
+    mediaGatewaySecret: jsonContents.mediaGatewaySecret,
+    mediaGatewayAdminSecret: jsonContents.mediaGatewayAdminSecret,
     isBehindProxy: jsonContents.isBehindProxy == undefined ? true : jsonContents.isBehindProxy,
     restrictLoginByIp: jsonContents.restrictLoginByIp == undefined ? true : jsonContents.restrictLoginByIp,
     abuseIpDBApiKey: jsonContents.abuseIpDBApiKey,

@@ -39,6 +39,15 @@ export interface StreamSlotDto
     isJumping: boolean
 }
 
+// Sent with server-ok-to-stream and server-ok-to-take-stream: where and how the client
+// can publish or watch a stream on the media gateway.
+export interface MediaGatewayGrantDto
+{
+    gatewayUrl: string,
+    streamKey: string,
+    token: string,
+}
+
 export interface SpecialObjects
 {
     name: string;
