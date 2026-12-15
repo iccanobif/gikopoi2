@@ -252,7 +252,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 2. `[completed]` Gateway admin API, webhook events, timeouts, Go tests.
 3. `[completed]` Backend: `media-gateway.ts`, new settings, `StreamSlot` changes, socket protocol changes, webhook endpoint.
 4. `[completed]` Frontend: rewrite `rtcpeer.ts`, update `main.ts` stream flow.
-5. `[not started]` End-to-end tests (browser automation with fake media devices).
+5. `[completed]` End-to-end tests (browser automation with fake media devices): `tests/e2e/streams.spec.ts`, run with `yarn test:e2e` against a running stack.
 6. `[completed]` Remove all Janus code, settings, dependency, docs and compose file.
 7. `[not started]` Deploy the gateway to a staging media server; run the device matrix; switch production.
 
