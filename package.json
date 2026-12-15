@@ -35,7 +35,6 @@
     "got": "^16.1.0",
     "i18next": "^26.5.11",
     "i18next-vue": "^5.4.0",
-    "janus-videoroom-client": "https://github.com/iccanobif/janus-client.git",
     "jquery": "^4.0.0",
     "jquery-ui": "^1.14.0",
     "jquery-ui-touch-punch": "^0.2.3",

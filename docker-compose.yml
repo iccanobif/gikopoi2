@@ -1,5 +1,5 @@
 include:
-  - docker-compose.janus.yml
+  - docker-compose.gateway.yml
 
 services:
   backend:
@@ -12,7 +12,7 @@ services:
     ports:
       - "8085:8085"
     depends_on:
-      - janus
+      - media-gateway
 
   frontend:
     image: node:24
