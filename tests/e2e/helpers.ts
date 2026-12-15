@@ -274,3 +274,85 @@ export async function setUserAllowedToWatch(publisherPage: Page, userName: strin
     await expect(row.getByRole("button", { name: allowed ? "Revoke stream" : "Show stream" })).toBeVisible();
     await closeUserList(publisherPage);
 }
+
+// Samples the page's inbound RTP byte counters every 200 ms, to measure the longest interval
+// during which no new media arrived. A connection replaced by a new one still counts as
+// "media arriving" as soon as the new one receives bytes.
+export async function startMediaGapMonitor(page: Page)
+{
+    await page.evaluate(() =>
+    {
+        const w = window as any;
+        const lastBytes = new Map<RTCPeerConnection, number>();
+        const monitor = { startTime: Date.now(), lastIncrease: Date.now(), maxGap: 0, maxGapEndedAt: 0, totalIncrease: 0, timer: 0 };
+        w.__e2eGapMonitor = monitor;
+        let busy = false;
+        monitor.timer = window.setInterval(async () =>
+        {
+            if (busy) return;
+            busy = true;
+            try
+            {
+                let increased = false;
+                for (const pc of window.__e2ePeerConnections ?? [])
+                {
+                    if (pc.connectionState == "closed") continue;
+                    let bytes = 0;
+                    try
+                    {
+                        (await pc.getStats()).forEach((s: any) =>
+                        {
+                            if (s.type == "inbound-rtp") bytes += s.bytesReceived ?? 0;
+                        });
+                    }
+                    catch { continue; }
+                    const previous = lastBytes.get(pc) ?? 0;
+                    if (bytes > previous)
+                    {
+                        increased = true;
+                        monitor.totalIncrease += bytes - previous;
+                    }
+                    lastBytes.set(pc, bytes);
+                }
+                const now = Date.now();
+                if (increased)
+                    monitor.lastIncrease = now;
+                const gap = now - monitor.lastIncrease;
+                if (gap > monitor.maxGap)
+                {
+                    monitor.maxGap = gap;
+                    monitor.maxGapEndedAt = now - monitor.startTime;
+                }
+            }
+            finally
+            {
+                busy = false;
+            }
+        }, 200);
+    });
+}
+
+export interface MediaGapReport
+{
+    durationMs: number
+    maxGapMs: number
+    // Gap still open when the monitor was stopped (media not arriving anymore)
+    currentGapMs: number
+    totalBytes: number
+}
+
+export async function stopMediaGapMonitor(page: Page): Promise<MediaGapReport>
+{
+    return await page.evaluate(() =>
+    {
+        const monitor = (window as any).__e2eGapMonitor;
+        clearInterval(monitor.timer);
+        const now = Date.now();
+        return {
+            durationMs: now - monitor.startTime,
+            maxGapMs: Math.max(monitor.maxGap, now - monitor.lastIncrease),
+            currentGapMs: now - monitor.lastIncrease,
+            totalBytes: monitor.totalIncrease,
+        };
+    });
+}

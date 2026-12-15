@@ -6,7 +6,8 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
     testDir: "./tests/e2e",
     testMatch: "**/*.spec.ts",
-    // Each test spawns its users in its own room, so tests can run in parallel.
+    // Each test spawns its users in its own room, so tests can run in parallel (except the
+    // backend-restart project, see below).
     fullyParallel: true,
     workers: process.env.E2E_WORKERS ? Number(process.env.E2E_WORKERS) : 3,
     timeout: 120_000,
@@ -32,6 +33,20 @@ export default defineConfig({
     projects: [
         {
             name: "chromium",
+            testIgnore: "**/backend-restart.spec.ts",
+            use: { ...devices["Desktop Chrome"] },
+        },
+        {
+            // These tests restart the backend container, which would disturb any other test running
+            // at the same time. Depending on the "chromium" project makes them start only after all the
+            // other tests have finished (and get skipped if any of those failed), and fullyParallel: false
+            // runs the tests of the single spec file one after the other in a single worker.
+            // Run only these with: yarn test:e2e:restart
+            name: "backend-restart",
+            testMatch: "**/backend-restart.spec.ts",
+            dependencies: ["chromium"],
+            fullyParallel: false,
+            retries: 0,
             use: { ...devices["Desktop Chrome"] },
         },
     ],

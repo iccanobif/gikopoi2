@@ -12,6 +12,7 @@
     "dev-backend": "nodemon src/backend/main.ts -w src/backend -w public/characters -e ts,svg",
     "test": "tsx ./node_modules/mocha/bin/mocha.js \"tests/**/*.tests.ts\"",
     "test:e2e": "playwright test",
+    "test:e2e:restart": "playwright test --project=backend-restart --no-deps",
     "start": "cross-env NODE_ENV=production node build/backend/main.js",
     "start-with-socket-debug": "cross-env NODE_ENV=production DEBUG=engine,socket.io*,-socket.io-parser node build/backend/main.js",
     "build": "vite build && npx tsc --listEmittedFiles --project tsconfig.server.json",
