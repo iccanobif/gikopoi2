@@ -1,6 +1,6 @@
-export * from '../common/common_types.js'
+export * from '../common/common-types.js'
 import { Janus } from 'janus-videoroom-client';
-import type { Room, JankenStateDto } from '../common/common_types.js'
+import type { Room, JankenStateDto } from '../common/common-types.js'
 
 import { Player } from "./users.js";
 

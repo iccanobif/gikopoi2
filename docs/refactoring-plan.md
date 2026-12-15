@@ -87,7 +87,7 @@ After popup stabilization:
 3. Kill janus! For example, by replacing it with a custom WebRTC relay (in node.js or Rust).
 
 ### Phase X - Small things that can be done anytime
-1. Rename common_types.ts to common-types.ts for consistency with the rest of the codebase.
+1. [completed] Rename common_types.ts to common-types.ts for consistency with the rest of the codebase.
 
 ## Tests to perform on all kinds of devices after finishing this refactoring
 1. Log message sound

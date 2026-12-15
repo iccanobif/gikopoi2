@@ -1,9 +1,9 @@
-export * from '../common/common_types'
+export * from '../common/common-types'
 
 import type User from './user'
 import type { RenderCache } from './rendercache'
 
-import type { Coordinates, Room, RoomObject } from '../common/common_types'
+import type { Coordinates, Room, RoomObject } from '../common/common-types'
 
 export interface Users { [id: string]: User }
 export type IgnoredUserIds = Set<string>

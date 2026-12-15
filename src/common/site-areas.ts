@@ -1,4 +1,4 @@
-import { SiteArea } from "./common_types.js"
+import { SiteArea } from "./common-types.js"
 
 export const siteAreas: SiteArea[] = [
     { id: "gen", name: "一般 (_gen)", language: "ja", restrictLanguage: true, unlisted: false },
