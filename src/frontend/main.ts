@@ -39,7 +39,7 @@ declare global {
 }
 
 import { isWebrtcReceiveCodecSupported, isWebrtcPublishCodecSupported, WebrtcCodec } from 'webrtc-codec-support'
-import { createApp, defineComponent, computed, nextTick } from 'vue'
+import { createApp, defineComponent, nextTick } from 'vue'
 import { RoomSession } from "./room-session";
 import i18next from 'i18next'
 import I18NextVue from 'i18next-vue'
@@ -314,14 +314,6 @@ const vueApp = createApp(defineComponent({
             // the key is the slot ID
             inboundAudioProcessors: {} as {[slotId: number]: AudioProcessor},
             outboundAudioProcessor: null as AudioProcessor | null,
-        }
-    },
-    provide()
-    {
-        return {
-            ignoredUserIds: computed(() => this.ignoredUserIds),
-            myUserId: computed(() => this.myUserID),
-            outboundAudioProcessor: computed(() => this.outboundAudioProcessor),
         }
     },
     mounted()

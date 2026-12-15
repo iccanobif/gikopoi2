@@ -203,7 +203,7 @@
                         <hr v-if="index != 0" />
                         <div>
                             {{ $t("ui.label_stream", {index: index+1}) }}<span
-                                v-if="streamSlot.isActive" class="stream-title"><username-label :user-id="streamSlot.userId" :room-session="roomSession"></username-label>
+                                v-if="streamSlot.isActive" class="stream-title"><username-label :user-id="streamSlot.userId" :ignored-user-ids="ignoredUserIds" :room-session="roomSession"></username-label>
                                 <span v-bind:title="$t('ui.visible_only_to_specific_users_stream')"
                                       v-if="streamSlot.isVisibleOnlyToSpecificUsers"
                                       class="fas fa-lock visible-only-to-specific-users-stream-icon"></span>
@@ -376,7 +376,7 @@
                         </div>
                         <div class="stream-buttons" v-if="streamSlotIdInWhichIWantToStream == index && streamSlot.withSound">
                             <label>{{ $t("ui.voice_changer") }}</label>
-                            <voice-changer-control :id="'pitch-shift-' + index" />
+                            <voice-changer-control :id="'pitch-shift-' + index" :outbound-audio-processor="outboundAudioProcessor" />
                         </div>
                     </div>
                     <template v-if="currentRoom !== null && currentRoom.games" v-for="(game, index) in currentRoom.games">
@@ -384,6 +384,7 @@
                         <janken-slot
                             v-if="game == 'janken' && jankenState"
                             :janken-state="jankenState"
+                            :ignored-user-ids="ignoredUserIds"
                             :room-session="roomSession"
                             ></janken-slot>
                     </template>
