@@ -149,6 +149,12 @@ let disabledListenerIconImage: RenderCache | null = null;
 // I forgot why I defined rtcPeerSlots in the window object, but I remember it was important...
 window.rtcPeerSlots = [];
 
+// Stream reconnections (by slot id) that couldn't be requested because the socket was
+// down, for example while the server restarts. They run once the socket is connected
+// again and the room state it sends on connection has been applied, so that they act on
+// the server's current view of the streams.
+const pendingStreamReconnects = new Map<number, () => Promise<void>>()
+
 class UserException extends Error
 {
     constructor(message: string)
@@ -659,6 +665,13 @@ const vueApp = createApp(defineComponent({
 
             // stream stuff
             await this.updateCurrentRoomStreams(streamsDto);
+
+            // The server sends the room state when the socket (re)connects: now that it's
+            // applied, retry the stream reconnections that were waiting for the socket.
+            if (previousRoomId != this.currentRoom.id)
+                pendingStreamReconnects.clear()
+            else
+                this.runPendingStreamReconnects()
 
             // Force update of user coordinates using the current room's logics (origin coordinates, etc)
             this.forcePhysicalPositionRefresh();
@@ -2467,6 +2480,16 @@ const vueApp = createApp(defineComponent({
 
             const reconnect = async () =>
             {
+                // Reconnecting needs the server (a new token): if the socket is down,
+                // wait for it to come back (see runPendingStreamReconnects()).
+                if (!this.roomSession.socket?.connected)
+                {
+                    logToServer(new Date() + " " + this.myUserID + " Socket down, stream reconnection postponed")
+                    pendingStreamReconnects.set(slotId, reconnect)
+                    return
+                }
+                pendingStreamReconnects.delete(slotId)
+
                 if (slotId == this.streamSlotIdInWhichIWantToStream)
                 {
                     // The server replies with server-ok-to-stream and a new token for the same stream
@@ -2552,6 +2575,19 @@ const vueApp = createApp(defineComponent({
             return rtcPeer;
         },
 
+        runPendingStreamReconnects()
+        {
+            if (!this.roomSession.socket?.connected) return
+            const reconnects = [...pendingStreamReconnects.values()]
+            pendingStreamReconnects.clear()
+            for (const reconnect of reconnects)
+                reconnect().catch(error => console.error(error))
+        },
+
+        // Note that streams survive server restarts (the server rebuilds them from the
+        // media gateway before accepting connections), so the room state received after
+        // the socket reconnects still contains them: only streams that the server says
+        // have ended are stopped or dropped here.
         async updateCurrentRoomStreams(updatedStreams: StreamSlotDto[])
         {
             // Compare old stream slots with updated ones, to send a notification if
@@ -2579,7 +2615,8 @@ const vueApp = createApp(defineComponent({
                 }
             }
 
-            // If I'm a streamer and the server just forcefully killed my stream (for example, because of a server restart), stop streaming
+            // If I'm a streamer and the server just forcefully killed my stream (for example, because I changed room,
+            // or the server restarted and couldn't rebuild it), stop streaming
             if (this.mediaStream && !updatedStreams.find(s => s.userId == this.myUserID))
                 this.stopStreaming();
 
