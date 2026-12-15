@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,8 @@ type stream struct {
 	publisher atomic.Pointer[session]
 
 	ready       bool                                  // guarded by Server.mu: the current publisher is connected and sending media
+	announced   bool                                  // guarded by Server.mu: some publisher of this stream has been ready at least once
+	metadata    json.RawMessage                       // guarded by Server.mu: opaque, set by the backend (see TokenClaims.Meta)
 	codecs      codecSet                              // guarded by Server.mu
 	tracks      map[webrtc.RTPCodecType]*forwardTrack // guarded by Server.mu
 	generation  int                                   // guarded by Server.mu: incremented whenever tracks are replaced

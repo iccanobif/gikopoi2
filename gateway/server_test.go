@@ -218,6 +218,11 @@ type testPublisher struct {
 }
 
 func (env *testEnv) publish(userID, streamKey string) *testPublisher {
+	env.t.Helper()
+	return env.publishWithToken(streamKey, env.token(userID, streamKey, rolePublish))
+}
+
+func (env *testEnv) publishWithToken(streamKey, token string) *testPublisher {
 	t := env.t
 	t.Helper()
 	pc, err := newClientAPI(t).NewPeerConnection(webrtc.Configuration{})
@@ -257,7 +262,7 @@ func (env *testEnv) publish(userID, streamKey string) *testPublisher {
 	if err := pc.SetLocalDescription(offer); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := env.postOffer("/v1/publish/"+streamKey, env.token(userID, streamKey, rolePublish), offer.SDP)
+	resp, body := env.postOffer("/v1/publish/"+streamKey, token, offer.SDP)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("publish: status %d: %s", resp.StatusCode, body)
 	}
@@ -637,6 +642,159 @@ func TestTokenRejection(t *testing.T) {
 			t.Fatalf("valid admin secret: status %d", status)
 		}
 	})
+}
+
+func (env *testEnv) adminWithBody(method, path, body, secret string) int {
+	req, _ := http.NewRequest(method, env.http.URL+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		env.t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// listStreams calls GET /v1/admin/streams through HTTP, like the backend does.
+func (env *testEnv) listStreams() StreamList {
+	req, _ := http.NewRequest(http.MethodGet, env.http.URL+"/v1/admin/streams", nil)
+	req.Header.Set("Authorization", "Bearer "+testAdminSecret)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		env.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		env.t.Fatalf("list streams: status %d", resp.StatusCode)
+	}
+	var list StreamList
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		env.t.Fatal(err)
+	}
+	return list
+}
+
+func (env *testEnv) streamInfo(key string) *StreamInfo {
+	for _, info := range env.listStreams().Streams {
+		if info.StreamKey == key {
+			return &info
+		}
+	}
+	return nil
+}
+
+func sameJSON(t *testing.T, got json.RawMessage, want string) bool {
+	t.Helper()
+	var a, b any
+	if err := json.Unmarshal(got, &a); err != nil {
+		t.Fatalf("invalid JSON %q: %v", got, err)
+	}
+	if err := json.Unmarshal([]byte(want), &b); err != nil {
+		t.Fatal(err)
+	}
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
+}
+
+func TestListStreamsAndMetadata(t *testing.T) {
+	env := newTestEnv(t)
+
+	if list := env.listStreams(); len(list.Streams) != 0 || list.InstanceID != env.gateway.instanceID {
+		t.Fatalf("unexpected empty list: %+v", list)
+	}
+
+	token, err := SignTokenWithMeta(testTokenSecret, "publisher", testStreamKey, rolePublish, 30*time.Second,
+		json.RawMessage(`{"withVideo":true,"allowedListenerIDs":["a"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher1 := env.publishWithToken(testStreamKey, token)
+
+	// Before the publisher connects, the stream is listed but not ready.
+	info := env.streamInfo(testStreamKey)
+	if info == nil || info.Ready || info.Announced || info.Publisher == nil || info.Publisher.UserID != "publisher" {
+		t.Fatalf("unexpected info before connection: %+v", info)
+	}
+	if !sameJSON(t, info.Metadata, `{"withVideo":true,"allowedListenerIDs":["a"]}`) {
+		t.Fatalf("metadata from the token not stored: %s", info.Metadata)
+	}
+
+	env.waitPublisherConnected(1)
+	watcher := env.watch("watcher1", testStreamKey)
+	watcher.waitReceiving(t, 5)
+	waitFor(t, "watcher to be listed as connected", 5*time.Second, func() bool {
+		info := env.streamInfo(testStreamKey)
+		return info != nil && len(info.Watchers) == 1 && info.Watchers[0].Connected
+	})
+	info = env.streamInfo(testStreamKey)
+	if !info.Ready || !info.Announced || !info.Publisher.Connected || info.Watchers[0].UserID != "watcher1" {
+		t.Fatalf("unexpected info after connection: %+v", info)
+	}
+
+	// PUT replaces the metadata.
+	path := "/v1/admin/streams/" + testStreamKey + "/metadata"
+	if status := env.adminWithBody(http.MethodPut, path, `{"allowedListenerIDs":["a","b"]}`, testAdminSecret); status != http.StatusNoContent {
+		t.Fatalf("put metadata: status %d", status)
+	}
+	if info := env.streamInfo(testStreamKey); !sameJSON(t, info.Metadata, `{"allowedListenerIDs":["a","b"]}`) {
+		t.Fatalf("metadata not replaced: %s", info.Metadata)
+	}
+	if status := env.adminWithBody(http.MethodPut, path, `{not json`, testAdminSecret); status != http.StatusBadRequest {
+		t.Fatalf("invalid metadata: status %d, want 400", status)
+	}
+	if status := env.adminWithBody(http.MethodPut, "/v1/admin/streams/for:bar:5:5/metadata", `{}`, testAdminSecret); status != http.StatusNotFound {
+		t.Fatalf("metadata of unknown stream: status %d, want 404", status)
+	}
+	if status := env.adminWithBody(http.MethodPut, path, `{}`, "wrong"); status != http.StatusUnauthorized {
+		t.Fatalf("metadata with bad secret: status %d, want 401", status)
+	}
+	if status := env.adminWithBody(http.MethodGet, "/v1/admin/streams", "", ""); status != http.StatusUnauthorized {
+		t.Fatalf("list without secret: status %d, want 401", status)
+	}
+
+	// The publisher crashes: the stream stays listed, without publisher, still
+	// announced, with its watcher waiting.
+	publisher1.close()
+	waitFor(t, "publisher to be gone", 10*time.Second, func() bool {
+		info := env.streamInfo(testStreamKey)
+		return info != nil && info.Publisher == nil
+	})
+	info = env.streamInfo(testStreamKey)
+	if info.Ready || !info.Announced || len(info.Watchers) != 1 {
+		t.Fatalf("unexpected info after publisher crash: %+v", info)
+	}
+
+	// A reconnecting publisher whose token has no metadata keeps the stored one...
+	env.publish("publisher", testStreamKey)
+	env.waitPublisherConnected(2)
+	if info := env.streamInfo(testStreamKey); !info.Ready || !sameJSON(t, info.Metadata, `{"allowedListenerIDs":["a","b"]}`) {
+		t.Fatalf("unexpected info after reconnection: %+v %s", info, info.Metadata)
+	}
+	// ...and one with metadata replaces it.
+	token, _ = SignTokenWithMeta(testTokenSecret, "publisher", testStreamKey, rolePublish, 30*time.Second, json.RawMessage(`{"v":3}`))
+	env.publishWithToken(testStreamKey, token)
+	if info := env.streamInfo(testStreamKey); !sameJSON(t, info.Metadata, `{"v":3}`) {
+		t.Fatalf("metadata not replaced by the new grant: %s", info.Metadata)
+	}
+
+	// Ended streams are not listed.
+	env.admin(http.MethodDelete, "/v1/admin/streams/"+testStreamKey)
+	if list := env.listStreams(); len(list.Streams) != 0 {
+		t.Fatalf("ended stream still listed: %+v", list)
+	}
+}
+
+func TestListStreamsWithoutMetadata(t *testing.T) {
+	env := newTestEnv(t)
+	env.publish("publisher", testStreamKey)
+	info := env.streamInfo(testStreamKey)
+	if info == nil || string(info.Metadata) != "null" {
+		t.Fatalf("expected null metadata: %+v", info)
+	}
 }
 
 func TestCORS(t *testing.T) {
