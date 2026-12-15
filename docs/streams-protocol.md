@@ -35,3 +35,10 @@ MediaGatewayGrantDto: { gatewayUrl, streamKey, token }   // token: JWT valid for
 
 Streams are stopped by the server when the streamer changes room or disconnects, and listeners are
 dropped when they leave the room.
+
+Streams survive server restarts: the server rebuilds its stream slots from the media gateways
+before accepting connections, so the `server-update-current-room-state` a client receives when its
+socket reconnects already contains them. Streamers and listeners whose socket doesn't reconnect
+within 30 seconds are removed. A client whose media connection fails while the socket is down
+sends `user-want-to-reconnect-stream` (or drop + take) after the socket reconnects. See "Streams
+survive backend restarts" in `refactoring-plan.md`.
