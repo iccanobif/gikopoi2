@@ -292,7 +292,7 @@ Steps:
 1. `[completed]` Gateway: metadata blob on publish grant and on update, `GET /v1/admin/streams`, Go tests.
 2. `[completed]` Backend: send metadata, rebuild slots from gateways at startup before accepting connections, grace periods for publishers and watchers that don't come back.
 3. `[completed]` Frontend: keep streams alive across socket reconnects; tear down only on an explicit server-side end.
-4. `[not started]` E2E test: restart the backend container mid-stream; the watcher keeps receiving media without interruption, the slot is still shown as live, and stopping the stream afterwards still works. Also: publisher closes their tab while the backend is down, and the slot is freed after the backend comes back.
+4. `[completed]` E2E test (`tests/e2e/backend-restart.spec.ts`, `yarn test:e2e:restart`): restart the backend container mid-stream; the watcher keeps receiving media without interruption, the slot is still shown as live, and stopping the stream afterwards still works. Also: publisher closes their tab while the backend is down, and the slot is freed after the backend comes back.
 
 ## Tests to perform on all kinds of devices after finishing this refactoring
 1. Log message sound
