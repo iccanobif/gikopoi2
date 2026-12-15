@@ -18,7 +18,8 @@ import { Server } from "socket.io"
 import { elaborateUserName } from "./utils.js";
 import cookieParser from "cookie-parser";
 import { HTTPS } from "express-sslify"
-import { createGrant, endStream, getGateway, isMediaGatewayConfigured, isValidAdminAuthorization, kickWatcher, makeStreamKey, parseStreamKey, pickGateway, startHealthPolling, waitForPendingKicks } from "./media-gateway.js";
+import { createGrant, endStream, getGateway, getStreamMetadata, isMediaGatewayConfigured, isValidAdminAuthorization, kickWatcher, listStreams, makeStreamKey, parseStreamKey, parseStreamMetadata, pickGateway, startHealthPolling, updateStreamMetadata, waitForPendingKicks } from "./media-gateway.js";
+import type { GatewayStreamInfo, GatewayStreamList } from "./media-gateway.js";
 import { siteAreas } from "../common/site-areas.js";
 
 const app = express()
@@ -633,7 +634,7 @@ io.on("connection", function (socket)
             emitServerStats(user.areaId)
 
             log.info("server-ok-to-stream", user.id, streamKey, "gateway:", gateway.id)
-            socket.emit("server-ok-to-stream", createGrant(gateway, user.id, streamKey, "publish"))
+            socket.emit("server-ok-to-stream", createGrant(gateway, user.id, streamKey, "publish", getStreamMetadata(stream)))
         }
         catch (e)
         {
@@ -670,7 +671,7 @@ io.on("connection", function (socket)
                 return
             }
 
-            socket.emit("server-ok-to-stream", createGrant(gateway, user.id, stream.streamKey, "publish"))
+            socket.emit("server-ok-to-stream", createGrant(gateway, user.id, stream.streamKey, "publish", getStreamMetadata(stream)))
         }
         catch (e)
         {
@@ -940,7 +941,12 @@ io.on("connection", function (socket)
             log.info("user-update-allowed-listener-ids", user.id, JSON.stringify(allowedListenerIDs))
             const stream = roomStates[user.areaId][user.roomId].streams.find(s => s.publisher?.user.id == user.id)
             if(!stream) return;
+            if (!Array.isArray(allowedListenerIDs) || !allowedListenerIDs.every(id => typeof id == "string")) return;
             stream.allowedListenerIDs = allowedListenerIDs
+            // Keep the copy on the gateway up to date, it's used to rebuild the slot after a backend restart
+            const metadata = getStreamMetadata(stream)
+            if (stream.gatewayId !== null && stream.streamKey !== null && metadata)
+                updateStreamMetadata(stream.gatewayId, stream.streamKey, metadata)
             const revokedListeners = stream.listeners.filter(l => !allowedListenerIDs.includes(l.user.id));
             for (const listener of revokedListeners) {
                 await dropListener(listener.user, stream);
@@ -1403,6 +1409,11 @@ app.post("/api/media-gateway/events", async (req, res) =>
         if (type == "publisher-connected")
         {
             stream.publisherSessionId = sessionId
+            // The metadata in the publish token may be older than the stream's current
+            // settings (for example if the allow-list changed before the publisher connected)
+            const metadata = getStreamMetadata(stream)
+            if (stream.gatewayId !== null && metadata)
+                updateStreamMetadata(stream.gatewayId, streamKey, metadata)
             if (!stream.isReady)
             {
                 stream.isReady = true
@@ -1411,17 +1422,8 @@ app.post("/api/media-gateway/events", async (req, res) =>
         }
         else if (type == "publisher-disconnected" && stream.publisherSessionId === sessionId)
         {
-            // Give the client some time to reconnect (with a new publisher session)
             stream.publisherSessionId = null
-            setTimeout(async () =>
-            {
-                if (stream.streamKey === streamKey && stream.isActive
-                    && stream.publisher?.user == publisher && stream.publisherSessionId === null)
-                {
-                    log.info(publisher.id, "publisher didn't reconnect to the media gateway", streamKey)
-                    await clearStream(publisher)
-                }
-            }, publisherReconnectGracePeriod)
+            startPublisherReconnectGracePeriod(stream)
         }
 
         res.sendStatus(204)
@@ -1849,8 +1851,230 @@ async function clearStreamsOfGateway(gatewayId: string)
             await clearStream(stream.publisher.user)
 }
 
-if (isMediaGatewayConfigured())
-    startHealthPolling(clearStreamsOfGateway)
+// Gives a publisher whose connection to the media gateway dropped some time to
+// reconnect (with a new publisher session, which sends publisher-connected), then
+// ends the stream.
+function startPublisherReconnectGracePeriod(stream: StreamSlot)
+{
+    const streamKey = stream.streamKey
+    const publisher = stream.publisher?.user
+    if (!publisher || !streamKey) return
+    setTimeout(async () =>
+    {
+        if (stream.streamKey === streamKey && stream.isActive
+            && stream.publisher?.user == publisher && stream.publisherSessionId === null)
+        {
+            log.info(publisher.id, "publisher didn't reconnect to the media gateway", streamKey)
+            await clearStream(publisher)
+        }
+    }, publisherReconnectGracePeriod)
+}
+
+// ---------------------------------------------------------------------------
+// Rebuilding stream slots after a backend restart (see "Streams survive backend
+// restarts" in docs/refactoring-plan.md). The gateways are the source of truth for
+// which streams are live, and keep each stream's settings as metadata.
+
+// How long a restarted backend waits for the publisher and the listeners of a rebuilt
+// stream to reconnect their sockets.
+const rebuiltStreamSocketGracePeriod = 30 * 1000
+const gatewayRebuildRetryInterval = 5 * 1000
+
+// Rebuilds the slots of the given gateway streams. Streams that can't be rebuilt are
+// ended on their gateway. Returns the rebuilt slots.
+function rebuildStreamSlots(gatewayStreams: { gatewayId: string, info: GatewayStreamInfo }[]): StreamSlot[]
+{
+    const rebuiltSlots: StreamSlot[] = []
+    // Newest first: if several streams claim the same slot, the newest one wins.
+    const sortedStreams = gatewayStreams
+        .map(s => ({ ...s, key: parseStreamKey(s.info.streamKey) }))
+        .sort((a, b) => (b.key?.streamId ?? 0) - (a.key?.streamId ?? 0))
+
+    for (const { gatewayId, info, key } of sortedStreams)
+    {
+        try
+        {
+            const slot = key && roomStates[key.areaId]?.[key.roomId]?.streams[key.slotId]
+            if (slot && slot.streamKey === info.streamKey && slot.gatewayId === gatewayId)
+                continue // already known
+
+            const result = rebuildStreamSlot(gatewayId, info)
+            if (typeof result == "string")
+            {
+                log.info("Not rebuilding stream", info.streamKey, "from media gateway", gatewayId + ":", result)
+                endStream(gatewayId, info.streamKey)
+                continue
+            }
+            rebuiltSlots.push(result)
+            log.info("Rebuilt stream", info.streamKey, "from media gateway", gatewayId,
+                "publisher:", result.publisher?.user.id, "ready:", info.ready,
+                "listeners:", result.listeners.map(l => l.user.id).join(","))
+        }
+        catch (exc)
+        {
+            logException(exc, null)
+        }
+    }
+    return rebuiltSlots
+}
+
+// Returns the rebuilt slot, or the reason why the stream can't be rebuilt.
+function rebuildStreamSlot(gatewayId: string, info: GatewayStreamInfo): StreamSlot | string
+{
+    const key = parseStreamKey(info.streamKey)
+    if (!key) return "invalid stream key"
+    const slot = roomStates[key.areaId]?.[key.roomId]?.streams[key.slotId]
+    if (!slot) return "the stream slot doesn't exist"
+    if (slot.isActive) return "the slot is taken by another stream"
+    const metadata = parseStreamMetadata(info.metadata)
+    if (!metadata) return "no valid metadata"
+    const publisher = getUser(metadata.publisherUserId)
+    if (!publisher) return "unknown publisher " + metadata.publisherUserId
+    if (info.publisher && info.publisher.userId != publisher.id) return "the publisher session belongs to another user"
+    if (publisher.areaId != key.areaId || publisher.roomId != key.roomId) return "the publisher is in another room"
+    if (getAllStreamSlots().some(s => s.publisher?.user == publisher)) return "the publisher has another stream"
+
+    slot.streamId = Math.max(slot.streamId, key.streamId) // the next stream on this slot gets a new key
+    slot.streamKey = info.streamKey
+    slot.gatewayId = gatewayId
+    // Same meaning as when set by the publisher-connected event: the session that is
+    // connected and sending media, if any.
+    slot.publisherSessionId = info.ready && info.publisher ? info.publisher.sessionId : null
+    slot.isActive = true
+    slot.isReady = info.announced
+    slot.withVideo = metadata.withVideo
+    slot.withSound = metadata.withSound
+    slot.isVisibleOnlyToSpecificUsers = metadata.isVisibleOnlyToSpecificUsers
+    slot.allowedListenerIDs = metadata.allowedListenerIDs
+    slot.streamIsVtuberMode = metadata.streamIsVtuberMode
+    slot.isNicoNicoMode = metadata.isNicoNicoMode
+    slot.publisher = { user: publisher }
+    slot.listeners = []
+
+    for (const watcher of info.watchers)
+    {
+        const listener = getUser(watcher.userId)
+        if (listener
+            && listener != publisher
+            && listener.areaId == key.areaId && listener.roomId == key.roomId
+            && !isUserBlocking(publisher, listener) && !isUserBlocking(listener, publisher)
+            && (!slot.isVisibleOnlyToSpecificUsers || slot.allowedListenerIDs.includes(listener.id))
+            && !slot.listeners.some(l => l.user == listener))
+        {
+            slot.listeners.push({ user: listener })
+        }
+        else
+        {
+            log.info("Not rebuilding listener", watcher.userId, "of stream", info.streamKey)
+            kickWatcher(gatewayId, info.streamKey, watcher.userId)
+        }
+    }
+
+    // A publisher that isn't connected to the gateway right now (the connection
+    // dropped while the backend was down, or it is reconnecting) is handled like
+    // after a publisher-disconnected event.
+    if (slot.publisherSessionId === null)
+        startPublisherReconnectGracePeriod(slot)
+
+    // Publishers and listeners whose socket doesn't come back are removed, as if
+    // their socket had disconnected.
+    const streamKey = info.streamKey
+    setTimeout(async () =>
+    {
+        try
+        {
+            if (slot.streamKey !== streamKey || !slot.publisher) return
+            const publisherUser = slot.publisher.user
+            if (publisherUser.isGhost)
+            {
+                log.info(publisherUser.id, "publisher of rebuilt stream", streamKey, "didn't reconnect")
+                await clearStream(publisherUser)
+                return
+            }
+            for (const listener of slot.listeners.slice())
+                if (listener.user.isGhost)
+                {
+                    log.info(listener.user.id, "listener of rebuilt stream", streamKey, "didn't reconnect")
+                    await dropListener(listener.user, slot)
+                }
+        }
+        catch (exc)
+        {
+            logException(exc, null)
+        }
+    }, rebuiltStreamSocketGracePeriod)
+
+    return slot
+}
+
+// Called at startup, before accepting connections, so that clients reconnecting after
+// a restart get room states that already contain the rebuilt streams. A gateway that
+// can't be reached is retried in the background.
+async function rebuildStreamsFromGateways()
+{
+    const listings = await Promise.all(settings.mediaGateways.map(async gateway =>
+    {
+        for (let attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                return { gatewayId: gateway.id, list: await listStreams(gateway.id, 3000) as GatewayStreamList | null }
+            }
+            catch (exc)
+            {
+                log.error("Can't list the streams of media gateway", gateway.id, "attempt", attempt + ":", String(exc))
+                if (attempt < 3)
+                    await new Promise(resolve => setTimeout(resolve, 1000))
+            }
+        }
+        return { gatewayId: gateway.id, list: null }
+    }))
+
+    const rebuiltSlots = rebuildStreamSlots(listings.flatMap(({ gatewayId, list }) =>
+        (list?.streams ?? []).map(info => ({ gatewayId, info }))))
+    log.info("Rebuilt", rebuiltSlots.length, "streams from the media gateways")
+
+    for (const { gatewayId, list } of listings)
+        if (!list)
+            retryGatewayRebuild(gatewayId)
+}
+
+function retryGatewayRebuild(gatewayId: string)
+{
+    setTimeout(async () =>
+    {
+        let list: GatewayStreamList
+        try
+        {
+            list = await listStreams(gatewayId)
+        }
+        catch (exc)
+        {
+            log.error("Can't list the streams of media gateway", gatewayId + ":", String(exc))
+            retryGatewayRebuild(gatewayId)
+            return
+        }
+        try
+        {
+            // Events about these streams received in the meantime were ignored, since
+            // their slots were empty: the listing reflects their effects.
+            const rebuiltSlots = rebuildStreamSlots(list.streams.map(info => ({ gatewayId, info })))
+            log.info("Rebuilt", rebuiltSlots.length, "streams from media gateway", gatewayId)
+            const areaIds = new Set<string>()
+            for (const slot of rebuiltSlots)
+            {
+                sendUpdatedStreamSlotState(slot.publisher!.user)
+                areaIds.add(slot.publisher!.user.areaId)
+            }
+            for (const areaId of areaIds)
+                emitServerStats(areaId)
+        }
+        catch (exc)
+        {
+            logException(exc, null)
+        }
+    }, gatewayRebuildRetryInterval)
+}
 
 function buildJankenStateDto(areaId: string, roomId: string): JankenStateDto
 {
@@ -2217,8 +2441,22 @@ const port = process.env.PORT == undefined
     : Number.parseInt(process.env.PORT)
 
 restoreState()
-    .then(() =>
+    .then(async () =>
     {
+        if (isMediaGatewayConfigured())
+        {
+            // Users must be restored first, to match the streams' publishers and listeners
+            try
+            {
+                await rebuildStreamsFromGateways()
+            }
+            catch (exc)
+            {
+                logException(exc, null)
+            }
+            startHealthPolling(clearStreamsOfGateway)
+        }
+
         server.listen(port, "0.0.0.0")
         log.info("Server running on http://localhost:" + port)
     })

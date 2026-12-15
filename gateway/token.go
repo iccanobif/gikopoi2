@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -19,16 +20,26 @@ const (
 type TokenClaims struct {
 	Stream string `json:"stream"`
 	Role   string `json:"role"`
+	// Meta (publish tokens only, optional) is the stream's metadata: an opaque JSON
+	// value the gateway stores and returns in GET /v1/admin/streams, so that a
+	// restarted backend can rebuild its state.
+	Meta json.RawMessage `json:"meta,omitempty"`
 	jwt.RegisteredClaims
 }
 
 // SignToken creates a token. The backend has its own implementation; this one is used
 // by the tests.
 func SignToken(secret, userID, streamKey, role string, ttl time.Duration) (string, error) {
+	return SignTokenWithMeta(secret, userID, streamKey, role, ttl, nil)
+}
+
+// SignTokenWithMeta is SignToken with stream metadata (see TokenClaims.Meta).
+func SignTokenWithMeta(secret, userID, streamKey, role string, ttl time.Duration, meta json.RawMessage) (string, error) {
 	now := time.Now()
 	claims := TokenClaims{
 		Stream: streamKey,
 		Role:   role,
+		Meta:   meta,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),

@@ -168,6 +168,8 @@ func New(cfg Config) (*Server, error) {
 	mux.HandleFunc("DELETE /v1/admin/streams/{key}", s.requireAdmin(s.handleEndStream))
 	mux.HandleFunc("DELETE /v1/admin/streams/{key}/watchers/{userId}", s.requireAdmin(s.handleKickWatcher))
 	mux.HandleFunc("GET /v1/admin/stats", s.requireAdmin(s.handleStats))
+	mux.HandleFunc("GET /v1/admin/streams", s.requireAdmin(s.handleListStreams))
+	mux.HandleFunc("PUT /v1/admin/streams/{key}/metadata", s.requireAdmin(s.handlePutMetadata))
 	s.handler = s.cors(mux)
 
 	go s.statsLoop()
@@ -426,6 +428,12 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		st.orphanTimer.Stop()
 		st.orphanTimer = nil
 	}
+	// The metadata of the most recent grant wins. The backend issues each grant with
+	// its current view of the stream, and re-sends it with PUT .../metadata when the
+	// publisher connects, in case it changed since the grant.
+	if hasMetadata(claims.Meta) {
+		st.metadata = claims.Meta
+	}
 	sess.stream = st
 	sess.tracks = st.tracks
 	st.publisher.Store(sess)
@@ -550,6 +558,7 @@ func (s *Server) maybePublisherReady(sess *session, force bool) {
 	st := sess.stream
 	if st.publisher.Load() == sess {
 		st.ready = true
+		st.announced = true
 	}
 	s.mu.Unlock()
 
@@ -930,6 +939,87 @@ func (s *Server) collectStats() Stats {
 
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.collectStats())
+}
+
+// StreamList is the response of GET /v1/admin/streams: what a restarted backend needs
+// to rebuild its stream slots.
+type StreamList struct {
+	InstanceID string       `json:"instanceId"`
+	Streams    []StreamInfo `json:"streams"`
+}
+
+type StreamInfo struct {
+	StreamKey string `json:"streamKey"`
+	// Ready: the current publisher is connected and sending media.
+	Ready bool `json:"ready"`
+	// Announced: some publisher of this stream has been ready at least once (the
+	// backend has been sent publisher-connected for it).
+	Announced bool `json:"announced"`
+	// Publisher is the current publisher session (it may still be connecting), or
+	// null if the publisher went away and the stream is waiting for it to reconnect.
+	Publisher *SessionStats  `json:"publisher"`
+	Watchers  []SessionStats `json:"watchers"`
+	// Metadata is the backend's opaque JSON value, or null if it never sent one.
+	Metadata json.RawMessage `json:"metadata"`
+}
+
+func (s *Server) listStreams() StreamList {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := StreamList{InstanceID: s.instanceID, Streams: []StreamInfo{}}
+	for key, st := range s.streams {
+		info := StreamInfo{StreamKey: key, Ready: st.ready, Announced: st.announced, Watchers: []SessionStats{}}
+		if publisher := st.publisher.Load(); publisher != nil {
+			info.Publisher = &SessionStats{SessionID: publisher.id, UserID: publisher.userID, Connected: publisher.connected}
+		}
+		for _, watcher := range st.watchers {
+			info.Watchers = append(info.Watchers, SessionStats{SessionID: watcher.id, UserID: watcher.userID, Connected: watcher.connected})
+		}
+		if hasMetadata(st.metadata) {
+			info.Metadata = st.metadata
+		} else {
+			info.Metadata = json.RawMessage("null")
+		}
+		list.Streams = append(list.Streams, info)
+	}
+	return list
+}
+
+func (s *Server) handleListStreams(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.listStreams())
+}
+
+const maxMetadataSize = 64 * 1024
+
+func hasMetadata(meta json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(meta))
+	return trimmed != "" && trimmed != "null"
+}
+
+// handlePutMetadata replaces a stream's metadata. 404 if the stream doesn't exist
+// (yet): the backend sends the metadata again when the publisher connects.
+func (s *Server) handlePutMetadata(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMetadataSize))
+	if err != nil {
+		httpError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
+	if !json.Valid(body) {
+		httpError(w, http.StatusBadRequest, "metadata must be valid JSON")
+		return
+	}
+	s.mu.Lock()
+	st := s.streams[key]
+	if st != nil {
+		st.metadata = json.RawMessage(body)
+	}
+	s.mu.Unlock()
+	if st == nil {
+		httpError(w, http.StatusNotFound, "no such stream")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) statsLoop() {

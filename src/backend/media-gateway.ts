@@ -36,9 +36,61 @@ export function getGateway(gatewayId: string | null): MediaGatewaySettings | nul
     return settings.mediaGateways.find(g => g.id == gatewayId) ?? null
 }
 
+// The settings of a stream, stored on the gateway as an opaque JSON value (sent in the
+// publish token and with updateStreamMetadata()), so that a restarted backend can
+// rebuild the stream slot from GET /v1/admin/streams.
+export interface StreamMetadata
+{
+    publisherUserId: string
+    withVideo: boolean | null
+    withSound: boolean | null
+    isVisibleOnlyToSpecificUsers: boolean | null
+    allowedListenerIDs: string[]
+    streamIsVtuberMode: boolean | null
+    isNicoNicoMode: boolean | null
+}
+
+export function getStreamMetadata(stream: StreamSlot): StreamMetadata | null
+{
+    if (!stream.publisher) return null
+    return {
+        publisherUserId: stream.publisher.user.id,
+        withVideo: stream.withVideo,
+        withSound: stream.withSound,
+        isVisibleOnlyToSpecificUsers: stream.isVisibleOnlyToSpecificUsers,
+        allowedListenerIDs: stream.allowedListenerIDs,
+        streamIsVtuberMode: stream.streamIsVtuberMode,
+        isNicoNicoMode: stream.isNicoNicoMode,
+    }
+}
+
+// Validates metadata read back from a gateway. Returns null if it's not usable.
+export function parseStreamMetadata(value: unknown): StreamMetadata | null
+{
+    if (typeof value != "object" || value === null) return null
+    const meta = value as Partial<StreamMetadata>
+    const isBooleanOrNull = (v: unknown) => v === null || v === undefined || typeof v == "boolean"
+    if (typeof meta.publisherUserId != "string"
+        || !Array.isArray(meta.allowedListenerIDs) || !meta.allowedListenerIDs.every(id => typeof id == "string")
+        || !isBooleanOrNull(meta.withVideo) || !isBooleanOrNull(meta.withSound)
+        || !isBooleanOrNull(meta.isVisibleOnlyToSpecificUsers)
+        || !isBooleanOrNull(meta.streamIsVtuberMode) || !isBooleanOrNull(meta.isNicoNicoMode))
+        return null
+    return {
+        publisherUserId: meta.publisherUserId,
+        withVideo: meta.withVideo ?? null,
+        withSound: meta.withSound ?? null,
+        isVisibleOnlyToSpecificUsers: meta.isVisibleOnlyToSpecificUsers ?? null,
+        allowedListenerIDs: meta.allowedListenerIDs,
+        streamIsVtuberMode: meta.streamIsVtuberMode ?? null,
+        isNicoNicoMode: meta.isNicoNicoMode ?? null,
+    }
+}
+
 // Issues the token that lets a user publish or watch a stream. It's an HS256 JWT,
-// verified by the gateway with the shared mediaGatewaySecret.
-export function issueToken(userId: string, streamKey: string, role: MediaGatewayRole): string
+// verified by the gateway with the shared mediaGatewaySecret. Publish tokens carry
+// the stream's metadata, which the gateway stores.
+export function issueToken(userId: string, streamKey: string, role: MediaGatewayRole, meta: StreamMetadata | null = null): string
 {
     const now = Math.floor(Date.now() / 1000)
     const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url")
@@ -48,6 +100,7 @@ export function issueToken(userId: string, streamKey: string, role: MediaGateway
         role,
         iat: now,
         exp: now + tokenTtlSeconds,
+        ...(meta ? { meta } : {}),
     })).toString("base64url")
     const signature = createHmac("sha256", settings.mediaGatewaySecret)
         .update(header + "." + payload)
@@ -55,12 +108,12 @@ export function issueToken(userId: string, streamKey: string, role: MediaGateway
     return header + "." + payload + "." + signature
 }
 
-export function createGrant(gateway: MediaGatewaySettings, userId: string, streamKey: string, role: MediaGatewayRole): MediaGatewayGrantDto
+export function createGrant(gateway: MediaGatewaySettings, userId: string, streamKey: string, role: MediaGatewayRole, meta: StreamMetadata | null = null): MediaGatewayGrantDto
 {
     return {
         gatewayUrl: gateway.publicUrl,
         streamKey,
-        token: issueToken(userId, streamKey, role),
+        token: issueToken(userId, streamKey, role, meta),
     }
 }
 
@@ -91,16 +144,86 @@ export function pickGateway(allStreamSlots: StreamSlot[]): MediaGatewaySettings 
         usageWeights[current.id] < usageWeights[best.id] ? current : best)
 }
 
-async function adminRequest(gateway: MediaGatewaySettings, method: string, path: string): Promise<Response>
+class AdminRequestError extends Error
 {
+    constructor(public status: number, message: string)
+    {
+        super(message)
+    }
+}
+
+async function adminRequest(gateway: MediaGatewaySettings, method: string, path: string,
+    options: { body?: unknown, timeout?: number } = {}): Promise<Response>
+{
+    const headers: Record<string, string> = { "Authorization": "Bearer " + settings.mediaGatewayAdminSecret }
+    if (options.body !== undefined)
+        headers["Content-Type"] = "application/json"
     const response = await fetch(gateway.adminUrl.replace(/\/$/, "") + path, {
         method,
-        headers: { "Authorization": "Bearer " + settings.mediaGatewayAdminSecret },
-        signal: AbortSignal.timeout(adminRequestTimeout),
+        headers,
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: AbortSignal.timeout(options.timeout ?? adminRequestTimeout),
     })
     if (!response.ok)
-        throw new Error("Media gateway " + gateway.id + " replied " + response.status + " to " + method + " " + path)
+        throw new AdminRequestError(response.status, "Media gateway " + gateway.id + " replied " + response.status + " to " + method + " " + path)
     return response
+}
+
+// Replaces the metadata the gateway keeps for a stream. A 404 means the publisher
+// hasn't created the stream on the gateway yet: the metadata is sent again when it
+// connects (see the publisher-connected webhook).
+export async function updateStreamMetadata(gatewayId: string, streamKey: string, meta: StreamMetadata): Promise<void>
+{
+    const gateway = getGateway(gatewayId)
+    if (!gateway) return
+    try
+    {
+        await adminRequest(gateway, "PUT", "/v1/admin/streams/" + encodeURIComponent(streamKey) + "/metadata", { body: meta })
+    }
+    catch (exc)
+    {
+        if (exc instanceof AdminRequestError && exc.status == 404) return
+        log.error("updateStreamMetadata failed:", streamKey, String(exc))
+    }
+}
+
+// Response of GET /v1/admin/streams
+export interface GatewaySessionInfo
+{
+    sessionId: string
+    userId: string
+    connected: boolean
+}
+
+export interface GatewayStreamInfo
+{
+    streamKey: string
+    ready: boolean // the current publisher is connected and sending media
+    announced: boolean // publisher-connected was sent at least once for this stream
+    publisher: GatewaySessionInfo | null
+    watchers: GatewaySessionInfo[]
+    metadata: unknown
+}
+
+export interface GatewayStreamList
+{
+    instanceId: string
+    streams: GatewayStreamInfo[]
+}
+
+// Lists the live streams of a gateway. Throws if the gateway can't be reached. The
+// instanceId is remembered for health polling, so that a gateway restart after the
+// listing is noticed.
+export async function listStreams(gatewayId: string, timeout = adminRequestTimeout): Promise<GatewayStreamList>
+{
+    const gateway = getGateway(gatewayId)
+    if (!gateway) throw new Error("Unknown media gateway " + gatewayId)
+    const response = await adminRequest(gateway, "GET", "/v1/admin/streams", { timeout })
+    const list = await response.json() as GatewayStreamList
+    if (typeof list?.instanceId != "string" || !Array.isArray(list.streams))
+        throw new Error("Media gateway " + gatewayId + " sent an invalid stream list")
+    gatewayHealth[gatewayId].instanceId = list.instanceId
+    return list
 }
 
 // Closes the publisher and all the watchers of a stream. Errors are only logged: if the
@@ -162,13 +285,11 @@ export async function waitForPendingKicks(streamKey: string, userId: string): Pr
 
 // Health polling. When a gateway stops answering, or restarts (its instanceId changes),
 // all the streams it was relaying are gone, so onGatewayLost() is called to clear them.
-const gatewayHealth: { [gatewayId: string]: { isHealthy: boolean, failures: number, instanceId: string | null } } = {}
+const gatewayHealth: { [gatewayId: string]: { isHealthy: boolean, failures: number, instanceId: string | null } } =
+    Object.fromEntries(settings.mediaGateways.map(g => [g.id, { isHealthy: true, failures: 0, instanceId: null }]))
 
 export function startHealthPolling(onGatewayLost: (gatewayId: string) => Promise<void>)
 {
-    for (const gateway of settings.mediaGateways)
-        gatewayHealth[gateway.id] = { isHealthy: true, failures: 0, instanceId: null }
-
     const checkGateway = async (gateway: MediaGatewaySettings) =>
     {
         const health = gatewayHealth[gateway.id]

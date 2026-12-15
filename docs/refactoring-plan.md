@@ -138,6 +138,7 @@ The backend issues a short-lived token whenever it allows a user to publish or w
   - `stream`: stream key
   - `role`: `"publish"` or `"watch"`
   - `exp`: issue time + 30 seconds. The token is only needed to *start* a session, not to keep it.
+  - `meta` (publish tokens only): the stream's metadata, see [Streams survive backend restarts](#streams-survive-backend-restarts).
 - The backend still does all the policy checks it does today before issuing a token: slot taken, blocking, private stream allow-list, and so on.
 
 ### Gateway public API (browser → gateway)
@@ -165,6 +166,8 @@ Authenticated with `Authorization: Bearer <mediaGatewayAdminSecret>`. It should 
 | `DELETE /v1/admin/streams/{streamKey}` | End a stream: close the publisher and all watchers. Used by `clearStream()`. |
 | `DELETE /v1/admin/streams/{streamKey}/watchers/{userId}` | Kick one watcher. Used when a private stream's allow-list changes, when blocking, and when a listener leaves the room. |
 | `GET /v1/admin/stats` | Streams, watchers per stream and bitrates, used for load balancing and server stats. |
+| `GET /v1/admin/streams` | Live streams with their state and metadata, used to rebuild the stream slots after a backend restart (see [Streams survive backend restarts](#streams-survive-backend-restarts)). |
+| `PUT /v1/admin/streams/{streamKey}/metadata` | Replace a stream's metadata (JSON body). `404` if the stream doesn't exist on the gateway. |
 | `GET /v1/health` | Liveness check: `{ status, instanceId, startedAt }`. Public. `instanceId` changes when the gateway restarts. |
 
 ### Gateway → backend events (webhook)
@@ -267,21 +270,28 @@ When a new version is deployed, `pageRefreshRequired` only shows a message askin
 
 Design:
 - **The gateway is the source of truth for which streams are live.** Persisting slots in `PersistedState` was the alternative, but it is periodic and can be stale, while the gateway always knows.
-- **Stream settings are stored on the gateway.** When the backend grants a publish, it sends the gateway the slot's settings as an opaque JSON blob: `withVideo`, `withSound`, `isVisibleOnlyToSpecificUsers`, `allowedListenerIDs`, `streamIsVtuberMode`, `isNicoNicoMode`, and the publisher's user id. The gateway stores it without interpreting it. When the allow-list changes, the backend updates the blob with `PUT /v1/admin/streams/{streamKey}/metadata`.
-- **New admin endpoint** `GET /v1/admin/streams`: lists each live stream with its key, publisher session state, watchers (user ids) and metadata.
+- **Stream settings are stored on the gateway** as an opaque JSON value, the stream's *metadata* (`StreamMetadata` in `media-gateway.ts`): `publisherUserId`, `withVideo`, `withSound`, `isVisibleOnlyToSpecificUsers`, `allowedListenerIDs`, `streamIsVtuberMode`, `isNicoNicoMode`. The gateway stores it without interpreting it.
+  - It travels in the publish token, as the `meta` claim: the gateway stores it when the publish request creates or replaces the publisher session (a token without `meta` keeps the stored value). This way the gateway has it from the very first moment the stream exists, with no extra request.
+  - `PUT /v1/admin/streams/{streamKey}/metadata` replaces it. The backend calls it when the allow-list changes, and on every `publisher-connected` event, since the metadata in the token can be older than the stream's settings (the allow-list may change between the grant and the publish request, when the PUT gets a `404` because the stream doesn't exist on the gateway yet).
+- **New admin endpoint** `GET /v1/admin/streams`: `{ instanceId, streams: [{ streamKey, ready, announced, publisher, watchers, metadata }] }`. `ready`: the current publisher is connected and sending media. `announced`: some publisher session of this stream has sent `publisher-connected`. `publisher` (`{ sessionId, userId, connected }`, or `null` while the stream waits for its publisher to reconnect) and `watchers` (same shape) are the gateway's sessions. `metadata` is `null` if it was never set.
 - **Backend startup rebuilds the slots.**
-  - Before accepting socket connections, the backend lists the streams of every gateway and rebuilds `StreamSlot`s: `isActive`, `isReady` (from publisher state), `streamId` parsed from the stream key, the settings from the metadata, and listeners from the watcher list.
-  - Streams whose area, room or slot no longer exists, or whose publisher user is unknown, are ended through the admin API.
-  - A gateway that is unreachable at startup is retried; its streams are rebuilt when it answers.
-- **Publisher grace period.** For each rebuilt stream, if the publisher's socket has not reconnected within about 30 seconds, the backend ends the stream, the same as if the publisher had disconnected. Watchers that don't come back are kicked the same way.
-- **Missed events.** Webhooks sent while the backend was down are lost. That's fine: the listing at startup reflects the current state, the backend handles a publisher already gone at rebuild time like `publisher-disconnected`, and the gateway already ends streams that have had no publisher for 60 seconds.
-- **Frontend.** While the socket is disconnected, keep the WebRTC connections (publishing and watching) open. On reconnection, only stop or drop a stream if the server's slot state says it ended. Make sure the slot state the client receives after reconnecting already contains the rebuilt streams, so `updateCurrentRoomStreams()` never sees a transient empty state.
+  - After restoring the users from the persisted state and before listening (so before accepting socket connections and webhook calls), the backend lists the streams of every gateway (up to 3 attempts per gateway, 3 seconds each) and rebuilds the `StreamSlot`s: `isActive`, `isReady` from `announced` (same meaning as before the restart: the stream started, even if its publisher is reconnecting right now), `publisherSessionId` (the publisher's session if `ready`), `streamId` from the stream key (the slot's counter keeps the larger of the two, so the next stream gets a new key), the settings from the metadata, and listeners from the watcher list.
+  - Streams that can't be rebuilt are ended through the admin API: invalid key, area, room or slot that no longer exists, slot already taken, missing or invalid metadata, unknown publisher user, publisher in another room (the persisted state is saved every 5 seconds, so it can be slightly stale), publisher who already has another stream. When several streams claim the same slot, the newest (highest `streamId`) wins.
+  - Watchers that can't be listeners (unknown user, other room, blocking, not in the allow-list of a private stream) are kicked.
+  - The listing's `instanceId` seeds the health polling, so a gateway restart after the listing is noticed. Health polling starts after the rebuild.
+  - A gateway that is unreachable at startup is retried every 5 seconds in the background; its streams are rebuilt when it answers, and the rooms get a `server-update-current-room-streams`. Until then its slots look empty: clients that reconnect in the meantime stop or drop those streams (the publisher's client ends its stream), so in practice its streams survive only if it answers before the clients reconnect.
+- **Grace periods.**
+  - For each rebuilt stream, if the publisher's socket has not reconnected within 30 seconds (the user is still a ghost), the backend ends the stream, as if the socket had disconnected. Listeners whose socket doesn't come back within 30 seconds are dropped and kicked the same way.
+  - A rebuilt stream whose publisher is not connected to the gateway (`ready` is false: its connection dropped while the backend was down, or it's reconnecting) gets the same 20-second grace period as after a `publisher-disconnected` event: a `publisher-connected` for a new session cancels it.
+- **Missed and late events.** Webhooks sent while the backend was down are lost after the gateway's retries. That's fine: the listing at startup reflects the current state, the backend handles a publisher already gone at rebuild time like `publisher-disconnected`, and the gateway already ends streams that have had no publisher for 60 seconds. Events retried by the gateway after the backend starts listening are harmless, since they are matched against `publisherSessionId`: a `publisher-disconnected` for an old session is ignored, a `publisher-connected` for the current one changes nothing. Events about the streams of a gateway that hasn't been rebuilt yet are ignored (their slots are empty), and the later listing reflects their effects.
+- **Frontend.** While the socket is disconnected, the WebRTC connections (publishing and watching) stay open. When the socket reconnects, the server sends the room state, which already contains the rebuilt streams, so `updateCurrentRoomStreams()` only stops or drops the streams that really ended. If a media connection fails while the socket is down, its reconnection (which needs a new token from the server: `user-want-to-reconnect-stream`, or drop + take) is postponed until the socket is connected again and the room state it brings has been applied.
 - **Tokens** are unaffected: the signing secrets live in settings, so existing gateway sessions don't depend on the backend process.
+- **Restarting twice in a row** works the same way: the gateways still have the streams and their metadata, and the grace periods start again.
 
 Steps:
-1. `[not started]` Gateway: metadata blob on publish grant and on update, `GET /v1/admin/streams`, Go tests.
-2. `[not started]` Backend: send metadata, rebuild slots from gateways at startup before accepting connections, grace periods for publishers and watchers that don't come back.
-3. `[not started]` Frontend: keep streams alive across socket reconnects; tear down only on an explicit server-side end.
+1. `[completed]` Gateway: metadata blob on publish grant and on update, `GET /v1/admin/streams`, Go tests.
+2. `[completed]` Backend: send metadata, rebuild slots from gateways at startup before accepting connections, grace periods for publishers and watchers that don't come back.
+3. `[completed]` Frontend: keep streams alive across socket reconnects; tear down only on an explicit server-side end.
 4. `[not started]` E2E test: restart the backend container mid-stream; the watcher keeps receiving media without interruption, the slot is still shown as live, and stopping the stream afterwards still works. Also: publisher closes their tab while the backend is down, and the slot is freed after the backend comes back.
 
 ## Tests to perform on all kinds of devices after finishing this refactoring
