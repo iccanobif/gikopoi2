@@ -26,7 +26,7 @@ export interface ConnectToServerResult {
 
 export class RoomSession {
   state: {
-    users: Users; // TODO: make `users` live, now it's defined but never populated (needed for stream slots component)
+    users: Users;
     currentRoom: ClientRoom | null;
     streams: StreamSlotDto[]; // TODO: keep `streams` updated when their state change on the server side
     serverStats: Stats; // TODO: populate
