@@ -84,10 +84,170 @@ After popup stabilization:
 ### Phase 5 - Backend
 1. Simplify annual events handling.
 2. [completed] Containerize all components of the system for easier deployment and development (it would be particularly great to be able to use local janus instances for dev)
-3. Kill janus! For example, by replacing it with a custom WebRTC relay (in node.js or Rust).
+3. Kill janus! Replace it with a custom WebRTC relay written in Go with Pion. See [Design: media gateway](#design-media-gateway-janus-replacement) below for the design and the step-by-step migration.
 
 ### Phase X - Small things that can be done anytime
 1. [completed] Rename common_types.ts to common-types.ts for consistency with the rest of the codebase.
+
+## Design: media gateway (Janus replacement)
+
+### Goals
+- Replace Janus with a small, purpose-built service (the "media gateway") that only relays WebRTC media: one publisher per stream slot, N watchers, no transcoding, no mixing.
+- Keep it a separate deployable, so that it can run on dedicated media servers, one or more of them.
+- Take the backend out of the WebRTC signaling path. Today every offer, answer and candidate goes browser → socket.io → backend → Janus and back, and the backend has to babysit Janus sessions, rooms and handles. After the change, the backend only decides *who* may publish or watch and *where*; the browser negotiates directly with the gateway in a single HTTP request.
+- Get rid of known Janus pain points: the "EMERGENCY SERVER RESTART BECAUSE OF JANUS FUCKUP" hack in `logException()`, the room/session/handle bookkeeping in `src/backend/main.ts`, and the 100-port RTP range in Docker.
+
+### Non-goals (for now)
+- Simulcast or SVC (sending different qualities to different watchers). It can be added later without changing this design.
+- Recording, transcoding, server-side mixing.
+- TURN. Clients reach the gateway's public IP directly over UDP, with ICE-TCP as an optional fallback (see below).
+
+### Technology choice
+Go + [Pion](https://github.com/pion/webrtc):
+- Pion speaks SDP natively, so WHIP/WHEP-style signaling (one HTTP POST carrying an SDP offer, answered with an SDP answer) is natural. mediasoup was the alternative, but it has no SDP and requires `mediasoup-client` plus several round trips.
+- It produces a single static binary and a tiny Docker image.
+- Prior art to borrow from: Pion's `broadcast` example and the Broadcast Box project, which does essentially this with WHIP/WHEP.
+
+The code lives in `gateway/` in this repository, as its own Go module.
+
+### Architecture
+
+```
+            socket.io (unchanged, minus RTC messages)
+ Browser  <------------------------------------------>  Backend (Node)
+    |                                                      |   ^
+    |  HTTPS: POST SDP offer + token -> SDP answer         |   |  webhook: publisher
+    |  HTTPS: DELETE session                               |   |  connected/disconnected
+    v                                                      v   |
+ Media gateway (Go, 1..N servers)  <---- admin API: kick, stats, health
+    ^
+    |  UDP (single muxed port) / optional TCP: ICE + DTLS + SRTP media
+ Browser
+```
+
+### Identifiers
+- **Stream key**: `{areaId}:{roomId}:{slotId}:{streamId}`. `streamId` is the per-slot counter the backend already increments on every new stream (`StreamSlot.streamId`). Including it means a late or stale connection from a previous stream on the same slot can never attach to the new one.
+- **Session id**: a random, unguessable id the gateway assigns to each publisher or watcher connection. Owning it authorizes deleting that session.
+
+### Authorization: signed tokens
+The backend issues a short-lived token whenever it allows a user to publish or watch. The gateway verifies the token locally with a secret shared with the backend, so it never needs to call the backend to check permissions.
+
+- Format: JWT, HS256 (HMAC-SHA256), signed with `mediaGatewaySecret`.
+- Claims:
+  - `sub`: user id (public one, used for logging and kicks)
+  - `stream`: stream key
+  - `role`: `"publish"` or `"watch"`
+  - `exp`: issue time + 30 seconds. The token is only needed to *start* a session, not to keep it.
+- The backend still does all the policy checks it does today before issuing a token: slot taken, blocking, private stream allow-list, and so on.
+
+### Gateway public API (browser → gateway)
+All endpoints are served over HTTPS (browsers block mixed content and media capture needs a secure context anyway), with CORS allowing the site's origins.
+
+| Method and path | Body | Response |
+|---|---|---|
+| `POST /v1/publish/{streamKey}` | SDP offer (`application/sdp`), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: /v1/sessions/{sessionId}` |
+| `POST /v1/watch/{streamKey}` | SDP offer (recvonly), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: /v1/sessions/{sessionId}`; `409` if the publisher is not connected yet |
+| `DELETE /v1/sessions/{sessionId}` | – | `204` |
+
+Errors: `401` bad or expired token, `403` token does not match the path or role, `409` slot already has a publisher (publish) or no live publisher (watch), `415` no codec in common.
+
+A second `POST /v1/publish` for the same stream key replaces the previous publisher session. This makes the client's existing reconnect logic (`setupRTCConnection()` → `reconnect`) work without extra coordination.
+
+### Gateway admin API (backend → gateway)
+Authenticated with `Authorization: Bearer <mediaGatewayAdminSecret>`. It should only be reachable from the backend (firewall or private network).
+
+| Method and path | Purpose |
+|---|---|
+| `DELETE /v1/admin/streams/{streamKey}` | End a stream: close the publisher and all watchers. Used by `clearStream()`. |
+| `DELETE /v1/admin/streams/{streamKey}/watchers/{userId}` | Kick one watcher. Used when a private stream's allow-list changes, when blocking, and when a listener leaves the room. |
+| `GET /v1/admin/stats` | Streams, watchers per stream and bitrates, used for load balancing and server stats. |
+| `GET /v1/health` | Liveness check. |
+
+### Gateway → backend events (webhook)
+`POST {backendUrl}/api/media-gateway/events`, authenticated with the same admin secret. The body is `{ type, streamKey, sessionId, userId }`, where `type` is one of:
+- `publisher-connected`: ICE + DTLS are up and the first media packet has arrived. The backend sets `stream.isReady = true` and calls `sendUpdatedStreamSlotState()`, replacing Janus's `onWebrtcUp`.
+- `publisher-disconnected`: the publisher's connection failed or closed without a DELETE, for example because the browser crashed. The backend waits a grace period (the client may be reconnecting), then calls `clearStream()`.
+
+Watcher connect and disconnect events are not needed: the backend already knows who is watching from `user-want-to-take-stream` and `user-want-to-drop-stream`.
+
+### Media handling inside the gateway
+- **ICE-lite, single port**: the gateway runs ICE-lite on a public IP (configured like Janus's `--nat-1-1`, via Pion's `SetNAT1To1IPs`). All UDP media goes through **one muxed port** (Pion `UDPMux`), with an optional ICE-TCP mux port for networks that block UDP. Docker then publishes one or two ports instead of the 10000–10099 range.
+- **No candidate exchange**: because the gateway is ICE-lite with a known address, its answer already contains its only candidate, and it learns the browser's address from incoming connectivity checks (peer-reflexive candidates). The browser does not need STUN servers or trickle ICE. The current client already refuses to send its candidates (`setupRTCConnection()`), so this keeps the same privacy property.
+- **Codecs**: Opus for audio; VP8 and H.264 for video. The publisher's offer decides the codec. Each watcher's answer is restricted to the codec the publisher actually uses; if the watcher cannot decode it, the gateway returns `415`.
+- **Forwarding**: on the publisher's `OnTrack`, the gateway creates one `TrackLocalStaticRTP` per incoming track and copies RTP packets into it. Each watcher's PeerConnection adds those local tracks. Pion rewrites SSRC and payload type per watcher.
+- **Packet loss and keyframes**:
+  - Register Pion's default interceptors: NACK generator on the publisher side, NACK responder on the watcher side (a resend buffer), RTCP reports.
+  - When a watcher connects, send a PLI to the publisher so the new watcher gets a keyframe immediately.
+  - Forward watchers' PLI/FIR to the publisher, rate-limited (at most one per second per stream) so a bad watcher can't make the publisher spam keyframes.
+- **Timeouts**: a publisher session that does not connect within 10 seconds is closed. Watchers are closed when the publisher goes away.
+- **State**: everything is in memory. If the gateway restarts, all its streams end (same as Janus today), and the backend notices via `/v1/health` and clears the affected slots.
+
+### Backend changes (`src/backend`)
+- **Settings** (`settings.ts`, `local-settings.json.example`): replace `janusServers`, `janusApiSecret`, `janusRoomNamePrefix` and `janusRoomNameIntPrefix` with:
+  - `mediaGateways: { id, publicUrl, adminUrl }[]`
+  - `mediaGatewaySecret` (token signing)
+  - `mediaGatewayAdminSecret`
+- **New module** `media-gateway.ts`, the only code that talks to gateways:
+  - `pickGateway()`: least-used, same weighting as `getLeastUsedJanusServer()`, using stream slot state, or `/v1/admin/stats`.
+  - `issueToken(user, streamKey, role)`
+  - `endStream(gateway, streamKey)`
+  - `kickWatcher(gateway, streamKey, userId)`
+  - Health polling that clears streams on a dead gateway.
+- **`StreamSlot`** (`types.ts`): replace `janusServer`, `janusSession`, `janusRoomIntName` and `janusRoomName` with `gatewayId`. Participants no longer hold `janusHandle`.
+- **Socket protocol**:
+  - `server-ok-to-stream` gains a payload: `{ gatewayUrl, token }`. The backend picks the gateway here, not on the first offer.
+  - New `server-ok-to-take-stream(streamSlotId, { gatewayUrl, token })` in reply to `user-want-to-take-stream`. `server-not-ok-to-take-stream` is unchanged.
+  - Remove `user-rtc-message` and `server-rtc-message`.
+  - The "No RTC message received" 10-second timeout becomes "no `publisher-connected` event received".
+- **Cleanup paths** (`clearStream`, `clearRoomListener`, `dropListener`, `user-update-allowed-listener-ids`, blocking) call the admin API instead of detaching Janus handles.
+- **New REST endpoint** `/api/media-gateway/events` for the webhook.
+- **Remove**: the `janus-videoroom-client` dependency, `janusClientConnect`, `destroySession`, and the emergency-restart branch in `logException()`.
+
+### Frontend changes (`src/frontend`)
+- **Rewrite `rtcpeer.ts`** around two functions instead of the generic offer/answer/candidate relay:
+  - `publish(gatewayUrl, token, mediaStream)`: create a PeerConnection, add the tracks, create the offer, `setLocalDescription`, `fetch` POST, `setRemoteDescription(answer)`. Returns the connection and the session URL.
+  - `watch(gatewayUrl, token)`: the same, with two `recvonly` transceivers (audio and video).
+  - `stop(sessionUrl)`: DELETE, best-effort, plus closing the PeerConnection.
+- **No `iceServers` are needed** (see ICE-lite above), so `defaultIceConfig` with Google's STUN servers goes away.
+- **`main.ts`**:
+  - `startStreaming()` uses the token from `server-ok-to-stream`.
+  - `takeStream()` emits `user-want-to-take-stream` and calls `watch()` on `server-ok-to-take-stream`.
+  - Remove the `server-rtc-message` handler.
+- **Reconnect logic** (`iceconnectionstatechange` → `reconnect`) stays. Reconnecting means asking the backend again, which issues a fresh token, then POSTing again.
+- **Keep the iPhone workaround** that calls `videoElement.play()` synchronously in the click handler before negotiation starts.
+
+### Deployment
+- `gateway/Dockerfile`: multi-stage build that ends in a distroless or `scratch` image.
+- `docker-compose.gateway.yml` replaces `docker-compose.janus.yml`, and `docker-compose.yml` includes it. It needs:
+  - an HTTP port
+  - one UDP media port, plus optionally one TCP port
+  - the public or LAN IP env var (same role as `JANUS_PUBLIC_IP`)
+- In production, TLS terminates at a reverse proxy in front of the gateway's HTTP port (the media ports bypass the proxy).
+- `docs/setup_janus_server.md` gets replaced by `docs/setup_media_gateway.md`.
+
+### Testing
+- **Gateway, Go tests**: run an in-process publisher and two watchers using Pion as the client. Check that:
+  - watchers receive RTP
+  - a new watcher triggers a PLI to the publisher
+  - kicking a watcher or ending a stream closes the right PeerConnections
+  - bad, expired or mismatched tokens are rejected
+- **End-to-end, browser automation** (Playwright or an agent driving a browser): two browser contexts launched with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`. One logs in and streams; the other logs in, joins the same room and takes the stream. Pass if the watcher's `getStats()` shows `bytesReceived` and `framesDecoded` increasing. Also cover:
+  - stop stream
+  - private stream allow-list revoke
+  - publisher changing room
+  - publisher tab closed abruptly
+- **Manual**: the device matrix in "Tests to perform on all kinds of devices" below, with iPhone being the most likely to break.
+
+### Migration steps
+1. `[not started]` Gateway prototype in `gateway/`: publish and watch endpoints, token verification, forwarding, PLI on join. Docker compose file for local development.
+2. `[not started]` Gateway admin API, webhook events, timeouts, Go tests.
+3. `[not started]` Backend: `media-gateway.ts`, new settings, `StreamSlot` changes, socket protocol changes, webhook endpoint.
+4. `[not started]` Frontend: rewrite `rtcpeer.ts`, update `main.ts` stream flow.
+5. `[not started]` End-to-end tests (browser automation with fake media devices).
+6. `[not started]` Remove all Janus code, settings, dependency, docs and compose file.
+7. `[not started]` Deploy the gateway to a staging media server; run the device matrix; switch production.
+
+Steps 3 and 4 are a single protocol cut-over: there is no plan to run Janus and the gateway side by side, since both the client and the server change together in one release.
 
 ## Tests to perform on all kinds of devices after finishing this refactoring
 1. Log message sound
