@@ -25,3 +25,7 @@ local-settings.test.json
 .idea/
 build
 .env
+
+# Playwright
+test-results/
+playwright-report/
