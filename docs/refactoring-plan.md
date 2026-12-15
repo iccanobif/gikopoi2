@@ -258,6 +258,32 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 
 Steps 3 and 4 are a single protocol cut-over: there is no plan to run Janus and the gateway side by side, since both the client and the server change together in one release.
 
+### Streams survive backend restarts
+The Node backend restarts every day, and today every stream dies when it does. The media itself does not depend on the backend: it flows browser → gateway → browser, and the gateway keeps running. Streams die only because the backend keeps stream slots in memory and forgets them. After a restart it broadcasts empty slots, and the frontend's `updateCurrentRoomStreams()` reacts by calling `stopStreaming()` for the publisher and dropping the stream for watchers.
+
+Goal: a backend restart (planned or crash) is invisible to people streaming and watching, apart from the usual "connection lost" indicator while the socket is down.
+
+When a new version is deployed, `pageRefreshRequired` only shows a message asking the user to refresh, so streams can keep going across deploys too.
+
+Design:
+- **The gateway is the source of truth for which streams are live.** Persisting slots in `PersistedState` was the alternative, but it is periodic and can be stale, while the gateway always knows.
+- **Stream settings are stored on the gateway.** When the backend grants a publish, it sends the gateway the slot's settings as an opaque JSON blob: `withVideo`, `withSound`, `isVisibleOnlyToSpecificUsers`, `allowedListenerIDs`, `streamIsVtuberMode`, `isNicoNicoMode`, and the publisher's user id. The gateway stores it without interpreting it. When the allow-list changes, the backend updates the blob with `PUT /v1/admin/streams/{streamKey}/metadata`.
+- **New admin endpoint** `GET /v1/admin/streams`: lists each live stream with its key, publisher session state, watchers (user ids) and metadata.
+- **Backend startup rebuilds the slots.**
+  - Before accepting socket connections, the backend lists the streams of every gateway and rebuilds `StreamSlot`s: `isActive`, `isReady` (from publisher state), `streamId` parsed from the stream key, the settings from the metadata, and listeners from the watcher list.
+  - Streams whose area, room or slot no longer exists, or whose publisher user is unknown, are ended through the admin API.
+  - A gateway that is unreachable at startup is retried; its streams are rebuilt when it answers.
+- **Publisher grace period.** For each rebuilt stream, if the publisher's socket has not reconnected within about 30 seconds, the backend ends the stream, the same as if the publisher had disconnected. Watchers that don't come back are kicked the same way.
+- **Missed events.** Webhooks sent while the backend was down are lost. That's fine: the listing at startup reflects the current state, the backend handles a publisher already gone at rebuild time like `publisher-disconnected`, and the gateway already ends streams that have had no publisher for 60 seconds.
+- **Frontend.** While the socket is disconnected, keep the WebRTC connections (publishing and watching) open. On reconnection, only stop or drop a stream if the server's slot state says it ended. Make sure the slot state the client receives after reconnecting already contains the rebuilt streams, so `updateCurrentRoomStreams()` never sees a transient empty state.
+- **Tokens** are unaffected: the signing secrets live in settings, so existing gateway sessions don't depend on the backend process.
+
+Steps:
+1. `[not started]` Gateway: metadata blob on publish grant and on update, `GET /v1/admin/streams`, Go tests.
+2. `[not started]` Backend: send metadata, rebuild slots from gateways at startup before accepting connections, grace periods for publishers and watchers that don't come back.
+3. `[not started]` Frontend: keep streams alive across socket reconnects; tear down only on an explicit server-side end.
+4. `[not started]` E2E test: restart the backend container mid-stream; the watcher keeps receiving media without interruption, the slot is still shown as live, and stopping the stream afterwards still works. Also: publisher closes their tab while the backend is down, and the slot is freed after the backend comes back.
+
 ## Tests to perform on all kinds of devices after finishing this refactoring
 1. Log message sound
 2. Streams
