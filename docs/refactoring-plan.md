@@ -59,7 +59,7 @@ Rules for each extraction:
     - have a single place to handle auth tokens (it's the private user id) and error handling
 8. [not started] In the backend, streamline authentication and authorization for REST API calls (now, at least for /api/areas/:areaId/rooms and /api/areas/:areaId/rooms/:roomId, it's copypasted)
 9. [completed] Remove all usages of the "set-pref" emit: components should receive the `preferences` object as a prop and use `setAndPersistPreference` to mutate it instead of making the root component do it for them.
-10. split rooms.ts into separate files for each room (it's just too big now).
+10. [completed] split rooms.ts into separate files for each room (it's just too big now).
 11. [not started] Remove usage of provide/inject, make all dependencies explicit to make it easier to understand and refactor.
 
 ### Phase 3 - Introduce `RoomSession`
@@ -70,7 +70,7 @@ Introduce a `RoomSession` object to centralize the core live application state a
 Details about this are in the [architecture.md](./architecture.md) file.
 Good next step
 - Move the inbound socket handlers from main.ts into RoomSession one group at a time, starting with:
-    - server-update-current-room-state
+    - [completed] server-update-current-room-state
     - server-stats
     - server-msg
 
