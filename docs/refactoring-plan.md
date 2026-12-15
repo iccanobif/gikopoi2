@@ -83,7 +83,7 @@ After popup stabilization:
 
 ### Phase 5 - Backend
 1. Simplify annual events handling.
-2. Containerize all components of the system for easier deployment and development (it would be particularly great to be able to use local janus instances for dev)
+2. [completed] Containerize all components of the system for easier deployment and development (it would be particularly great to be able to use local janus instances for dev)
 3. Kill janus! For example, by replacing it with a custom WebRTC relay (in node.js or Rust).
 
 ### Phase X - Small things that can be done anytime
