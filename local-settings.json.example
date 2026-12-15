@@ -2,13 +2,8 @@
     "enableSSL": false,
     "persistorUrl": "",
     "persistorSecret": "",
-    "janusServers": [
-        {
-            "url": "",
-            "id": ""
-        }
-    ],
-    "janusApiSecret": "",
+    "janusServers": [{ "url": "ws://janus:8188", "id": "local" }],
+    "janusApiSecret": "localsecret",
     "janusRoomNamePrefix": "prod",
     "janusRoomNameIntPrefix": 1,
     "isBehindProxy": true,

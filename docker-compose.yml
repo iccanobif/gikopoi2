@@ -1,6 +1,9 @@
+include:
+  - docker-compose.janus.yml
+
 services:
   backend:
-    image: node:20
+    image: node:24
     working_dir: /app
     volumes:
       - .:/app
@@ -8,9 +11,11 @@ services:
     command: sh -c "yarn install && yarn dev-backend"
     ports:
       - "8085:8085"
+    depends_on:
+      - janus
 
   frontend:
-    image: node:20
+    image: node:24
     working_dir: /app
     volumes:
       - .:/app
