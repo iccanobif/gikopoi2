@@ -44,7 +44,7 @@ Rules for each extraction:
 1. `[completed]` Keep popup area organized in `index.html` while extraction continues.
 2. `[completed]` Normalize props/emits naming (`isOpen`, `close`, intent-specific events).
 3. `[completed]` Consolidate preferences popup contract to `GikopoipoiPreferences` object while preserving legacy localStorage keys.
-4. `[not started]` Add minimal comments only where coupling is non-obvious.
+Add minimal comments only where coupling is non-obvious.
 
 ### Phase 2.5 - Small additional refactorings
 1. [completed] Instead of passing availableTTSVoices to the settings popup, compute it inside the popup component itself, since it's only used there.
