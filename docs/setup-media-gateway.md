@@ -53,7 +53,7 @@ and use `"adminUrl": "http://localhost:8090"` in `local-settings.json`.
 The Go tests run in Docker too, no need to install Go:
 
 ```sh
-docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.24 go test -race ./...
+docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
 ```
 
 ## Production server

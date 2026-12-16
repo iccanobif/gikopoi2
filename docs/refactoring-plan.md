@@ -238,7 +238,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 - `docs/setup_janus_server.md` gets replaced by `docs/setup-media-gateway.md`.
 
 ### Testing
-- **Gateway, Go tests** (`gateway/*_test.go`, run with `docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.24 go test -race ./...`): run an in-process publisher and two watchers using Pion as the client. Check that:
+- **Gateway, Go tests** (`gateway/*_test.go`, run with `docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...`): run an in-process publisher and two watchers using Pion as the client. Check that:
   - watchers receive RTP
   - a new watcher triggers a PLI to the publisher
   - kicking a watcher or ending a stream closes the right PeerConnections
