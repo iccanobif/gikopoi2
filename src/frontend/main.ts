@@ -12,6 +12,7 @@ import type {
     Users,
     ClientRoom,
     StreamSlotDto,
+    MediaGatewayGrantDto,
     JankenStateDto,
     PointerState,
     Stats,
@@ -82,7 +83,7 @@ import {
     parseMessageSpoilers
 } from "./utils";
 import { debouncedSpeakTest, speak } from "./tts";
-import { RTCPeer, defaultIceConfig } from "./rtcpeer";
+import { RTCPeer } from "./rtcpeer";
 import { RenderCache } from "./rendercache";
 import { animateObjects, animateJizou } from "./animations";
 import { loadPreferencesFromLocalStorage, setAndPersist } from './preferences'
@@ -147,6 +148,12 @@ let enabledListenerIconImage: RenderCache | null = null;
 let disabledListenerIconImage: RenderCache | null = null;
 // I forgot why I defined rtcPeerSlots in the window object, but I remember it was important...
 window.rtcPeerSlots = [];
+
+// Stream reconnections (by slot id) that couldn't be requested because the socket was
+// down, for example while the server restarts. They run once the socket is connected
+// again and the room state it sends on connection has been applied, so that they act on
+// the server's current view of the streams.
+const pendingStreamReconnects = new Map<number, () => Promise<void>>()
 
 class UserException extends Error
 {
@@ -659,6 +666,13 @@ const vueApp = createApp(defineComponent({
             // stream stuff
             await this.updateCurrentRoomStreams(streamsDto);
 
+            // The server sends the room state when the socket (re)connects: now that it's
+            // applied, retry the stream reconnections that were waiting for the socket.
+            if (previousRoomId != this.currentRoom.id)
+                pendingStreamReconnects.clear()
+            else
+                this.runPendingStreamReconnects()
+
             // Force update of user coordinates using the current room's logics (origin coordinates, etc)
             this.forcePhysicalPositionRefresh();
 
@@ -879,37 +893,21 @@ const vueApp = createApp(defineComponent({
             {
                 this.wantToDropStream(streamSlotId);
             });
-            this.roomSession.socket.on("server-ok-to-stream", () =>
+            // Sent in reply to user-want-to-stream and user-want-to-reconnect-stream
+            this.roomSession.socket.on("server-ok-to-stream", (grant: MediaGatewayGrantDto) =>
             {
                 this.wantToStream = false;
-                this.startStreaming();
+                this.startStreaming(grant);
+            });
+            this.roomSession.socket.on("server-ok-to-take-stream", (streamSlotId: number, grant: MediaGatewayGrantDto) =>
+            {
+                const rtcPeer = window.rtcPeerSlots[streamSlotId]?.rtcPeer;
+                if (!rtcPeer) return; // the stream was dropped in the meantime
+                rtcPeer.watch(grant);
             });
             this.roomSession.socket.on("server-update-current-room-streams", async (streams: StreamSlotDto[]) =>
             {
                 await this.updateCurrentRoomStreams(streams);
-            });
-
-            this.roomSession.socket.on("server-rtc-message", async (streamSlotId: number, type: string, msg: string | RTCIceCandidate) =>
-            {
-                const rtcPeer = window.rtcPeerSlots[streamSlotId].rtcPeer;
-                if (rtcPeer === null) return;
-                if (typeof msg === "string")
-                {
-                    if(type == "offer")
-                    {
-                        rtcPeer.acceptOffer(msg);
-                    }
-                    else if(type == "answer")
-                    {
-                        // msg = msg.replace(/\r\n.*candidate.*udp.*\r\n/g, "\r\n");
-                        // console.log(msg)
-                        rtcPeer.acceptAnswer(msg);
-                    }
-                }
-                else if(type == "candidate")
-                {
-                    rtcPeer.addCandidate(msg);
-                }
             });
 
             this.roomSession.socket.on("server-character-changed", (userId: string, characterId: string, isAlternateCharacter: boolean) => {
@@ -2478,21 +2476,25 @@ const vueApp = createApp(defineComponent({
 
         setupRTCConnection(slotId: number): RTCPeer
         {
-            const rtcPeer = new RTCPeer(defaultIceConfig, (type, msg) =>
-            {
-                // TODO figure out if keeping this line causes issues.
-                // More privacy with candidates not being sent.
-                if(type == "candidate") return;
-                this.roomSession.socket!.emit("user-rtc-message", {
-                    streamSlotId: slotId, type, msg})
-            });
+            const rtcPeer = new RTCPeer();
 
             const reconnect = async () =>
             {
+                // Reconnecting needs the server (a new token): if the socket is down,
+                // wait for it to come back (see runPendingStreamReconnects()).
+                if (!this.roomSession.socket?.connected)
+                {
+                    logToServer(new Date() + " " + this.myUserID + " Socket down, stream reconnection postponed")
+                    pendingStreamReconnects.set(slotId, reconnect)
+                    return
+                }
+                pendingStreamReconnects.delete(slotId)
+
                 if (slotId == this.streamSlotIdInWhichIWantToStream)
                 {
+                    // The server replies with server-ok-to-stream and a new token for the same stream
                     logToServer(new Date() + " " + this.myUserID + " Attempting to restart stream")
-                    this.startStreaming()
+                    this.roomSession.socket!.emit("user-want-to-reconnect-stream", slotId)
                 }
                 else if (this.takenStreams[slotId])
                 {
@@ -2513,6 +2515,35 @@ const vueApp = createApp(defineComponent({
                 else if (this.takenStreams[slotId])
                     this.wantToDropStream(slotId)
             };
+
+            const handleConnectionFailure = () =>
+            {
+                // Don't end the session on the gateway: for a streamer, that would end the
+                // stream for all the listeners. The new session will replace it.
+                rtcPeer.close(false);
+                if (!window.rtcPeerSlots[slotId]) return;
+                if (window.rtcPeerSlots[slotId].attempts > 4)
+                {
+                    terminate()
+                }
+                else
+                {
+                    setTimeout(reconnect,
+                        Math.max(this.takenStreams[slotId] ? 1000 : 0,
+                            window.rtcPeerSlots[slotId].attempts * 1000));
+                }
+
+                window.rtcPeerSlots[slotId].attempts++;
+            };
+
+            // Errors while negotiating with the media gateway (for example, it isn't reachable
+            // or the stream isn't ready yet) are handled like a failed connection.
+            rtcPeer.onFailure = (error) =>
+            {
+                console.error(error)
+                logToServer(new Date() + " " + this.myUserID + " Media gateway negotiation failed: " + error)
+                handleConnectionFailure()
+            }
 
             rtcPeer.open();
             if (!rtcPeer.conn) throw 'RTCPeer not opened'
@@ -2538,25 +2569,25 @@ const vueApp = createApp(defineComponent({
                 // else if (["failed", "disconnected", "closed"].includes(state))
                 else if (["failed", "closed"].includes(state))
                 {
-                    rtcPeer.close();
-                    if (!window.rtcPeerSlots[slotId]) return;
-                    if (window.rtcPeerSlots[slotId].attempts > 4)
-                    {
-                        terminate()
-                    }
-                    else
-                    {
-                        setTimeout(reconnect,
-                            Math.max(this.takenStreams[slotId] ? 1000 : 0,
-                                window.rtcPeerSlots[slotId].attempts * 1000));
-                    }
-
-                    window.rtcPeerSlots[slotId].attempts++;
+                    handleConnectionFailure()
                 }
             });
             return rtcPeer;
         },
 
+        runPendingStreamReconnects()
+        {
+            if (!this.roomSession.socket?.connected) return
+            const reconnects = [...pendingStreamReconnects.values()]
+            pendingStreamReconnects.clear()
+            for (const reconnect of reconnects)
+                reconnect().catch(error => console.error(error))
+        },
+
+        // Note that streams survive server restarts (the server rebuilds them from the
+        // media gateway before accepting connections), so the room state received after
+        // the socket reconnects still contains them: only streams that the server says
+        // have ended are stopped or dropped here.
         async updateCurrentRoomStreams(updatedStreams: StreamSlotDto[])
         {
             // Compare old stream slots with updated ones, to send a notification if
@@ -2584,7 +2615,8 @@ const vueApp = createApp(defineComponent({
                 }
             }
 
-            // If I'm a streamer and the server just forcefully killed my stream (for example, because of a server restart), stop streaming
+            // If I'm a streamer and the server just forcefully killed my stream (for example, because I changed room,
+            // or the server restarted and couldn't rebuild it), stop streaming
             if (this.mediaStream && !updatedStreams.find(s => s.userId == this.myUserID))
                 this.stopStreaming();
 
@@ -2844,6 +2876,8 @@ const vueApp = createApp(defineComponent({
         },
         setupRtcPeerSlot(slotId: number)
         {
+            // Normally there's no previous peer here (it was closed when it failed), but just in case
+            window.rtcPeerSlots[slotId].rtcPeer?.close(false)
             window.rtcPeerSlots[slotId].rtcPeer = this.setupRTCConnection(slotId)
             return window.rtcPeerSlots[slotId]
         },
@@ -2854,20 +2888,18 @@ const vueApp = createApp(defineComponent({
             window.rtcPeerSlots[slotId].rtcPeer = null
             window.rtcPeerSlots[slotId].attempts = 0
         },
-        async startStreaming()
+        async startStreaming(grant: MediaGatewayGrantDto)
         {
             const slotId = this.streamSlotIdInWhichIWantToStream;
-            if (slotId === null) return
-            const rtcPeer = this.setupRtcPeerSlot(slotId).rtcPeer;
+            // The stream may have been stopped before the server replied
+            if (slotId === null || !this.mediaStream) return
+            const rtcPeer = this.setupRtcPeerSlot(slotId).rtcPeer!;
 
-            this.takenStreams[slotId] = false
-            this.mediaStream!
-                .getTracks()
-                .forEach((track) =>
-                    rtcPeer!.conn!.addTrack(track, this.mediaStream!)
-                );
+            this.takenStreams[slotId] = false;
 
             (document.getElementById("local-video-" + slotId) as HTMLVideoElement).srcObject = this.mediaStream;
+
+            await rtcPeer.publish(grant, this.mediaStream)
         },
         async stopStreaming()
         {

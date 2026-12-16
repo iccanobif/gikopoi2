@@ -2,7 +2,7 @@ const isProduction = process.env.NODE_ENV == "production"
 
 import express, { Request } from "express"
 import { rooms, dynamicRooms } from "./rooms.js";
-import type { SiteAreasInfo, RoomStateDto, JanusServer, LoginResponseDto, PlayerDto, StreamSlotDto, StreamSlot, PersistedState, CharacterSvgDto, RoomStateCollection, JankenStateDto, Room, DynamicRoom, MoveDto, ListedRoom } from "./types.js";
+import type { SiteAreasInfo, RoomStateDto, LoginResponseDto, PlayerDto, StreamSlotDto, StreamSlot, PersistedState, CharacterSvgDto, RoomStateCollection, JankenStateDto, Room, DynamicRoom, MoveDto, ListedRoom } from "./types.js";
 import { addNewUser, getConnectedUserList, getUsersByIp, getAllUsers, getUserByPrivateId, getUser, Player, removeUser, getFilteredConnectedUserList, setUserAsActive, restoreUserState, isUserBlocking } from "./users.js";
 import got from "got";
 import log from "loglevel";
@@ -18,7 +18,8 @@ import { Server } from "socket.io"
 import { elaborateUserName } from "./utils.js";
 import cookieParser from "cookie-parser";
 import { HTTPS } from "express-sslify"
-import { Janus } from "janus-videoroom-client"
+import { createGrant, endStream, getGateway, getStreamMetadata, isMediaGatewayConfigured, isValidAdminAuthorization, kickWatcher, listStreams, makeStreamKey, parseStreamKey, parseStreamMetadata, pickGateway, startHealthPolling, updateStreamMetadata, waitForPendingKicks } from "./media-gateway.js";
+import type { GatewayStreamInfo, GatewayStreamList } from "./media-gateway.js";
 import { siteAreas } from "../common/site-areas.js";
 
 const app = express()
@@ -44,16 +45,10 @@ console.log("Using settings:", JSON.stringify(settings))
 if (settings.isBehindProxy)
     app.set('trust proxy', true)
 
-
-const janusServers: JanusServer[] =
-    settings.janusServers.map(s => ({
-        id: s.id,
-        client: new Janus({
-            url: s.url,
-            apiSecret: settings.janusApiSecret,
-        })
-    }))
-const janusServersObject = Object.fromEntries(janusServers.map(o => [o.id, o]));
+// How long the backend waits for a publisher to connect to the media gateway after
+// server-ok-to-stream, and for a publisher whose connection dropped to reconnect.
+const publisherConnectTimeout = 15 * 1000
+const publisherReconnectGracePeriod = 20 * 1000
 
 // Initialize room states:
 let roomStates: RoomStateCollection = {};
@@ -61,19 +56,21 @@ let bannedIPs: Set<string> = new Set<string>()
 
 function initializeRoomStates()
 {
-    roomStates = Object.fromEntries(siteAreas.map((area, areaNumberId) =>
+    // Stream ids start from the current time so that stream keys (see makeStreamKey())
+    // never repeat across backend restarts, even if a gateway still has old streams.
+    const initialStreamId = Date.now()
+    roomStates = Object.fromEntries(siteAreas.map((area) =>
     {
-        return [area.id, Object.fromEntries(Object.entries(rooms).map(([roomId, room], roomNumberId) =>
+        return [area.id, Object.fromEntries(Object.entries(rooms).map(([roomId, room]) =>
         {
             const roomState = {
-                streams: (!janusServers.length ? [] : Array.from({ length: room.streamSlotCount }, (v, i) => i).map(slotId =>
+                streams: (!isMediaGatewayConfigured() ? [] : Array.from({ length: room.streamSlotCount }, (v, i) => i).map(slotId =>
                 {
                     return {
-                        streamId: 0,
-                        janusServer: null,
-                        janusSession: null,
-                        janusRoomName: settings.janusRoomNamePrefix + ":" + area.id + ":" + roomId + ":" + slotId,
-                        janusRoomIntName: (settings.janusRoomNameIntPrefix * 1000000000) + (areaNumberId * 1000000) + (roomNumberId * 100) + slotId,
+                        streamId: initialStreamId,
+                        streamKey: null,
+                        gatewayId: null,
+                        publisherSessionId: null,
                         isActive: false,
                         isReady: false,
                         withSound: null,
@@ -595,16 +592,28 @@ io.on("connection", function (socket)
                 return;
             }
             
+            const gateway = pickGateway(getAllStreamSlots())
+            if (!gateway)
+            {
+                log.info("ERROR server-not-ok-to-stream", "no media gateway available", user.id)
+                socket.emit("server-not-ok-to-stream", "start_stream_unknown_error")
+                return
+            }
+
             const streamId = stream.streamId + 1
+            const streamKey = makeStreamKey(user.areaId, user.roomId, streamSlotId, streamId)
 
             stream.streamId = streamId
+            stream.streamKey = streamKey
+            stream.gatewayId = gateway.id
+            stream.publisherSessionId = null
             stream.isActive = true
             stream.isReady = false
-            stream.janusSession = null
             stream.withVideo = withVideo
             stream.withSound = withSound
             stream.isVisibleOnlyToSpecificUsers = isVisibleOnlyToSpecificUsers
-            stream.publisher = { user: user, janusHandle: null };
+            stream.publisher = { user: user };
+            stream.listeners = []
             stream.streamIsVtuberMode = streamIsVtuberMode
             stream.isNicoNicoMode = isNicoNicoMode
 
@@ -612,18 +621,20 @@ io.on("connection", function (socket)
             {
                 if (stream.streamId == streamId &&
                     stream.isActive &&
-                    stream.janusServer == null)
+                    !stream.isReady &&
+                    stream.publisher?.user == user)
                 {
-                    log.info(user.id, "No RTC message received")
+                    log.info(user.id, "No publisher-connected event received for", streamKey)
                     await clearStream(user)
                 }
-            }, 10000);
+            }, publisherConnectTimeout);
 
             sendUpdatedStreamSlotState(user)
 
             emitServerStats(user.areaId)
 
-            socket.emit("server-ok-to-stream")
+            log.info("server-ok-to-stream", user.id, streamKey, "gateway:", gateway.id)
+            socket.emit("server-ok-to-stream", createGrant(gateway, user.id, streamKey, "publish", getStreamMetadata(stream)))
         }
         catch (e)
         {
@@ -644,6 +655,30 @@ io.on("connection", function (socket)
         }
     })
 
+    // Sent by a streamer whose connection to the media gateway dropped: it gets a new
+    // token for the same stream, and the new publisher session replaces the old one.
+    socket.on("user-want-to-reconnect-stream", function (streamSlotId: number)
+    {
+        try
+        {
+            log.info("user-want-to-reconnect-stream", user.id, streamSlotId)
+
+            const stream = roomStates[user.areaId][user.roomId].streams[streamSlotId]
+            const gateway = stream && getGateway(stream.gatewayId)
+            if (!stream || !stream.isActive || stream.publisher?.user != user || !gateway || !stream.streamKey)
+            {
+                log.info("user-want-to-reconnect-stream", user.id, "no stream to reconnect to")
+                return
+            }
+
+            socket.emit("server-ok-to-stream", createGrant(gateway, user.id, stream.streamKey, "publish", getStreamMetadata(stream)))
+        }
+        catch (e)
+        {
+            logException(e, user)
+        }
+    })
+
     socket.on("user-want-to-take-stream", async function (streamSlotId: number)
     {
         try
@@ -653,11 +688,15 @@ io.on("connection", function (socket)
             if (streamSlotId === undefined) return;
             const roomState = roomStates[user.areaId][user.roomId];
             const stream = roomState.streams[streamSlotId];
+            const gateway = stream && getGateway(stream.gatewayId)
+            const streamKey = stream?.streamKey
 
-            if (stream.publisher === null
+            if (!stream
+                || stream.publisher === null
                 || isUserBlocking(stream.publisher.user, user)
-                || stream.publisher.janusHandle === null
-                || stream.janusServer === null
+                || !stream.isReady
+                || !gateway
+                || !streamKey
                 || (stream.isVisibleOnlyToSpecificUsers && !stream.allowedListenerIDs.find(id => id == user.id))
                 )
             {
@@ -666,39 +705,22 @@ io.on("connection", function (socket)
                 return;
             };
 
-            const client = stream.janusServer.client;
+            // If this user was just kicked from this stream (or dropped it), make sure the
+            // gateway processed that before giving out a new token.
+            await waitForPendingKicks(streamKey, user.id)
 
-            await janusClientConnect(client);
-            
-            const publisherId = stream.publisher.janusHandle.getPublisherId();
-            
-            if (!stream.isActive) return;
-            const janusHandle = await stream.janusSession.videoRoom().listenFeed(
-                stream.janusRoomIntName, publisherId)
-                
-            log.info("user-want-to-take-stream", user.id,
-                "Janus listener handle", janusHandle.getId(),
-                "created on server", stream.janusServer.id)
-            
-            if (!stream.isActive)
+            if (stream.streamKey !== streamKey || !stream.isActive)
             {
-                log.info("user-want-to-take-stream", user.id,
-                    "Janus listener handle", janusHandle.getId(),
-                    "detached before full connection on server", stream.janusServer.id)
-                await janusHandle.detach()
+                log.info("server-not-ok-to-take-stream", user.id, streamSlotId, "stream changed")
+                socket.emit("server-not-ok-to-take-stream", streamSlotId);
                 return
             }
-            
-            stream.listeners.push({ user: user, janusHandle: janusHandle });
 
-            janusHandle.onTrickle((candidate: any) =>
-            {
-                socket.emit("server-rtc-message", streamSlotId, "candidate", candidate);
-            })
+            if (!stream.listeners.some(l => l.user == user))
+                stream.listeners.push({ user: user });
 
-            const offer = janusHandle.getOffer();
-
-            socket.emit("server-rtc-message", streamSlotId, "offer", offer);
+            log.info("server-ok-to-take-stream", user.id, streamKey, "gateway:", gateway.id)
+            socket.emit("server-ok-to-take-stream", streamSlotId, createGrant(gateway, user.id, streamKey, "watch"));
         }
         catch (e)
         {
@@ -706,20 +728,7 @@ io.on("connection", function (socket)
             socket.emit("server-not-ok-to-take-stream", streamSlotId);
         }
     })
-    
-    async function dropListener(user: Player, stream: StreamSlot) {
-        if (stream.janusSession === null) return;
-        const listenerIndex = stream.listeners.findIndex(p => p.user == user);
-        if (listenerIndex !== -1)
-        {
-            const listener = stream.listeners.splice(listenerIndex, 1)[0];
-            log.info("dropListener", listener.user.id,
-                "Janus listener handle", listener.janusHandle.getId(),
-                "detached on server", stream.janusServer!.id)
-            await listener.janusHandle.detach();
-        }
-    }
-    
+
     socket.on("user-want-to-drop-stream", async function (streamSlotId: number)
     {
         try
@@ -728,139 +737,12 @@ io.on("connection", function (socket)
             if (streamSlotId === undefined) return;
             const roomState = roomStates[user.areaId][user.roomId];
             const stream = roomState.streams[streamSlotId];
+            if (!stream) return;
             await dropListener(user, stream);
         }
         catch (e)
         {
             logException(e, user)
-        }
-    })
-
-    socket.on("user-rtc-message", async function (data: { streamSlotId: number, type: string, msg: any })
-    {
-        try
-        {
-            const { streamSlotId, type, msg } = data
-            log.info("user-rtc-message start", user.id, streamSlotId, type);
-            
-            const roomState = roomStates[user.areaId][user.roomId];
-            const stream = roomState.streams[streamSlotId];
-            
-            const participantObject = (stream.publisher != null && stream.publisher.user == user ?
-                stream.publisher :
-                stream.listeners.find((p) => p.user == user));
-            
-            if (participantObject == null) return; // Needs error message
-
-            if (type == "offer")
-            {
-                if (stream.publisher && stream.publisher.user !== user) return;
-
-                stream.janusServer = getLeastUsedJanusServer()
-                const client = stream.janusServer.client;
-
-                await janusClientConnect(client);
-                stream.janusSession = await client.createSession()
-                log.info("user-rtc-message", user.id,
-                    "Janus session", stream.janusSession.getId(),
-                    "created on server", stream.janusServer.id)
-
-                const videoRoomHandle = await stream.janusSession.videoRoom().createVideoRoomHandle();
-                log.info("user-rtc-message", user.id,
-                    "Janus video room handle", videoRoomHandle.getId(),
-                    "created on server", stream.janusServer.id)
-                
-                if (!stream.isActive) return;
-                
-                try
-                {
-                    await videoRoomHandle.create({
-                        room: stream.janusRoomIntName,
-                        publishers: 20
-                    })
-                    log.info("user-rtc-message", user.id,
-                        "Janus room", stream.janusRoomIntName, "(" + stream.janusRoomName + ")",
-                        "created on server", stream.janusServer.id)
-                }
-                catch (e: any)
-                {
-                    // Check if error isn't just that the room already exists, code 427
-                    if (!e.getCode || e.getCode() !== 427) throw e;
-                }
-                
-                if (!stream.isActive)
-                {
-                    await destroySession(videoRoomHandle, stream, user)
-                    return;
-                }
-                log.info("user-rtc-message", user.id,
-                    "Janus video room handle", videoRoomHandle.getId(),
-                    "detached on server", stream.janusServer.id)
-                await videoRoomHandle.detach()
-                
-                const janusHandle = await stream.janusSession.videoRoom().publishFeed(
-                    stream.janusRoomIntName, msg)
-                log.info("user-rtc-message", user.id,
-                    "Janus publisher handle", janusHandle.getId(),
-                    "created on server", stream.janusServer.id)
-                
-                if (!stream.isActive)
-                {
-                    await destroySession(janusHandle, stream, user)
-                    return
-                }
-                participantObject.janusHandle = janusHandle
-                
-                janusHandle.onTrickle((candidate: any) =>
-                {
-                    socket.emit("server-rtc-message", streamSlotId, "candidate", candidate);
-                })
-
-                const answer = janusHandle.getAnswer();
-
-                janusHandle.onWebrtcUp(() =>
-                {
-                    stream.isReady = true
-                    sendUpdatedStreamSlotState(user)
-                })
-
-                socket.emit("server-rtc-message", streamSlotId, "answer", answer);
-            }
-            else if (type == "answer")
-            {
-                
-                const janusHandle = participantObject.janusHandle;
-                if (janusHandle == null) return;
-
-                await janusHandle.setRemoteAnswer(msg)
-            }
-            else if (type == "candidate")
-            {
-                const janusHandle = participantObject.janusHandle;
-                if (janusHandle == null) return;
-                if (msg.candidate == "")
-                {
-                    await janusHandle.trickleCompleted(msg)
-                }
-                else
-                {
-                    await janusHandle.trickle(msg.candidate)
-                }
-            }
-        }
-        catch (e: any)
-        {
-            logException(e, user)
-
-            try
-            {
-                if (data.type === "offer")
-                {
-                    await clearStream(user)
-                    socket.emit("server-not-ok-to-stream", "start_stream_unknown_error")
-                }
-            }
-            catch (e) { }
         }
     })
 
@@ -938,6 +820,16 @@ io.on("connection", function (socket)
             })
 
             socket.emit("server-update-current-room-streams", toStreamSlotDtoArray(user, streams))
+
+            // Disconnect listeners from streams they can't see anymore
+            for (const stream of streams)
+            {
+                const publisher = stream.publisher
+                if (!publisher) continue
+                for (const listener of stream.listeners.slice())
+                    if (isUserBlocking(publisher.user, listener.user) || isUserBlocking(listener.user, publisher.user))
+                        dropListener(listener.user, stream)
+            }
 
             emitServerStats(user.areaId);
         }
@@ -1049,7 +941,12 @@ io.on("connection", function (socket)
             log.info("user-update-allowed-listener-ids", user.id, JSON.stringify(allowedListenerIDs))
             const stream = roomStates[user.areaId][user.roomId].streams.find(s => s.publisher?.user.id == user.id)
             if(!stream) return;
+            if (!Array.isArray(allowedListenerIDs) || !allowedListenerIDs.every(id => typeof id == "string")) return;
             stream.allowedListenerIDs = allowedListenerIDs
+            // Keep the copy on the gateway up to date, it's used to rebuild the slot after a backend restart
+            const metadata = getStreamMetadata(stream)
+            if (stream.gatewayId !== null && stream.streamKey !== null && metadata)
+                updateStreamMetadata(stream.gatewayId, stream.streamKey, metadata)
             const revokedListeners = stream.listeners.filter(l => !allowedListenerIDs.includes(l.user.id));
             for (const listener of revokedListeners) {
                 await dropListener(listener.user, stream);
@@ -1484,6 +1381,60 @@ app.use(express.urlencoded({ extended: false }))
 app.use(express.json());
 app.use(express.text());
 
+// Events from the media gateways, see docs/refactoring-plan.md ("Gateway -> backend events")
+app.post("/api/media-gateway/events", async (req, res) =>
+{
+    try
+    {
+        if (!isValidAdminAuthorization(req.headers.authorization))
+        {
+            res.sendStatus(401)
+            return
+        }
+
+        const { type, streamKey, sessionId, userId } = req.body ?? {}
+        log.info("media gateway event", type, streamKey, sessionId, userId)
+
+        const parsedKey = typeof streamKey == "string" ? parseStreamKey(streamKey) : null
+        const stream = parsedKey && roomStates[parsedKey.areaId]?.[parsedKey.roomId]?.streams[parsedKey.slotId]
+        const publisher = stream?.publisher?.user
+
+        // Ignore events about streams that already ended
+        if (!stream || !publisher || !stream.isActive || stream.streamKey !== streamKey || publisher.id !== userId)
+        {
+            res.sendStatus(204)
+            return
+        }
+
+        if (type == "publisher-connected")
+        {
+            stream.publisherSessionId = sessionId
+            // The metadata in the publish token may be older than the stream's current
+            // settings (for example if the allow-list changed before the publisher connected)
+            const metadata = getStreamMetadata(stream)
+            if (stream.gatewayId !== null && metadata)
+                updateStreamMetadata(stream.gatewayId, streamKey, metadata)
+            if (!stream.isReady)
+            {
+                stream.isReady = true
+                sendUpdatedStreamSlotState(publisher)
+            }
+        }
+        else if (type == "publisher-disconnected" && stream.publisherSessionId === sessionId)
+        {
+            stream.publisherSessionId = null
+            startPublisherReconnectGracePeriod(stream)
+        }
+
+        res.sendStatus(204)
+    }
+    catch (e)
+    {
+        logException(e, null)
+        res.sendStatus(500)
+    }
+})
+
 app.get("/api/version", (req, res) =>
 {
     res.json(appVersion)
@@ -1815,89 +1766,22 @@ app.post("/api/login", async (req, res) =>
     }
 })
 
-function janusClientConnect(client: Janus): Promise<void>
+function getAllStreamSlots(): StreamSlot[]
 {
-    return new Promise((resolve, reject) =>
-    {
-        try
-        {
-            if (client.isConnected())
-            {
-                resolve()
-            }
-            else
-            {
-                client.onError(reject)
-                client.onConnected(resolve)
-                client.connect()
-            }
-        }
-        catch (exc)
-        {
-            reject(exc)
-        }
-    })
+    return Object.values(roomStates)
+        .flatMap(area => Object.values(area))
+        .flatMap(roomState => roomState.streams)
 }
 
-// Next step is to determine the load of the stream: video+audio, video only, audio only, video/audio quality, etc
-function getLeastUsedJanusServer(): JanusServer
+// Removes a listener from a stream and disconnects it from the media gateway.
+async function dropListener(user: Player, stream: StreamSlot)
 {
-    const serverUsageWeights = Object.fromEntries(janusServers.map(o => [o.id, 0]));
-    for (const areaId in roomStates)
-        for (const roomId in roomStates[areaId])
-        {
-            const streams = roomStates[areaId][roomId].streams;
-            for (const streamSlotId in streams)
-            {
-                const streamSlot = streams[streamSlotId]
-                if(streamSlot.publisher !== null && streamSlot.janusServer !== null)
-                    serverUsageWeights[streamSlot.janusServer.id] += Math.max(streamSlot.listeners.length, 5)
-                    // the number of listeners or, if larger, 5 to give streams space to expand into
-            }
-        }
-    
-    const serverId = Object.keys(serverUsageWeights).reduce((acc, cur) =>
-        serverUsageWeights[acc] < serverUsageWeights[cur] ? acc : cur);
-    return janusServersObject[serverId];
-}
-
-async function destroySession(janusHandle: any, stream: StreamSlot, user: Player)
-{
-    try
-    {
-        if (janusHandle === null || stream.janusSession === null) return;
-
-        log.info("destroySession", "Janus room " + stream.janusRoomIntName
-            + "(" + stream.janusRoomName + ") destroying on server "
-            + stream.janusServer!.id)
-        await janusHandle.destroy({ room: stream.janusRoomIntName })
-        
-        log.info("destroySession", "Handle", janusHandle.getId(), "detaching on server", stream.janusServer!.id)
-        await janusHandle.detach()
-
-        stream.publisher = null;
-        
-        while(stream.listeners.length > 0)
-        {
-            const listener = stream.listeners.pop();
-            if(listener === undefined || listener === null) continue
-            log.info("destroySession", "Listener handle", listener.janusHandle.getId(), "detaching on server", stream.janusServer!.id)
-            await listener.janusHandle.detach()
-        }
-        
-        if (stream.janusSession !== null)
-        {
-            log.info("destroySession", "Session", stream.janusSession.getId(), "destroying on server", stream.janusServer!.id)
-            await stream.janusSession.destroy()
-            stream.janusSession = null
-        }
-        
-        stream.janusServer = null;
-    }
-    catch (error)
-    {
-        logException(error, user)
-    }
+    const listenerIndex = stream.listeners.findIndex(p => p.user == user);
+    if (listenerIndex === -1) return
+    stream.listeners.splice(listenerIndex, 1)
+    log.info("dropListener", user.id, stream.streamKey)
+    if (stream.gatewayId !== null && stream.streamKey !== null)
+        await kickWatcher(stream.gatewayId, stream.streamKey, user.id)
 }
 
 async function clearStream(user: Player)
@@ -1913,7 +1797,8 @@ async function clearStream(user: Player)
 
         if (stream && stream.isActive)
         {
-            const janusHandleToDestroy = stream.publisher!.janusHandle
+            const gatewayId = stream.gatewayId
+            const streamKey = stream.streamKey
 
             stream.isActive = false
             stream.isReady = false
@@ -1921,15 +1806,18 @@ async function clearStream(user: Player)
             // otherwise the DTO sent to the clients will erroneously have a userId despite
             // not being active.
             stream.publisher = null
+            stream.listeners = []
             stream.isVisibleOnlyToSpecificUsers = null
             stream.allowedListenerIDs = []
-            
+            stream.gatewayId = null
+            stream.streamKey = null
+            stream.publisherSessionId = null
+
             sendUpdatedStreamSlotState(user)
             emitServerStats(user.areaId)
 
-            // For some reason if this line is executed before sendUpdatedStreamSlotState(user),
-            // the listeners sometimes don't receive the updated slots message... Still don't know why.
-            await destroySession(janusHandleToDestroy, stream, user)
+            if (gatewayId !== null && streamKey !== null)
+                await endStream(gatewayId, streamKey)
         }
     }
     catch (error)
@@ -1943,29 +1831,249 @@ async function clearRoomListener(user: Player)
     try
     {
         if (!user) return
-        
+
         log.info(user.id, "trying to clear room of listener:", user.areaId, user.roomId)
-        
-        for (const s of roomStates[user.areaId][user.roomId].streams
-                .filter(s => s.janusSession !== null))
-        {
-            let li;
-            while((li = s.listeners.findIndex(l => l.user == user)) != -1)
-            {
-                const listener = s.listeners.splice(li, 1);
-                const userId = listener[0].user === null ? "Unknown" : listener[0].user.id;
-                    
-                log.info("clearRoomListener", userId,
-                    "Janus listener handle", listener[0].janusHandle.getId(),
-                    "detached on server", s.janusServer!.id)
-                await listener[0].janusHandle.detach();
-            }
-        }
+
+        for (const s of roomStates[user.areaId][user.roomId].streams)
+            await dropListener(user, s)
     }
     catch (error)
     {
         logException(error, user)
     }
+}
+
+// Called when a media gateway is down or restarted: all its streams are gone.
+async function clearStreamsOfGateway(gatewayId: string)
+{
+    for (const stream of getAllStreamSlots())
+        if (stream.gatewayId == gatewayId && stream.publisher !== null)
+            await clearStream(stream.publisher.user)
+}
+
+// Gives a publisher whose connection to the media gateway dropped some time to
+// reconnect (with a new publisher session, which sends publisher-connected), then
+// ends the stream.
+function startPublisherReconnectGracePeriod(stream: StreamSlot)
+{
+    const streamKey = stream.streamKey
+    const publisher = stream.publisher?.user
+    if (!publisher || !streamKey) return
+    setTimeout(async () =>
+    {
+        if (stream.streamKey === streamKey && stream.isActive
+            && stream.publisher?.user == publisher && stream.publisherSessionId === null)
+        {
+            log.info(publisher.id, "publisher didn't reconnect to the media gateway", streamKey)
+            await clearStream(publisher)
+        }
+    }, publisherReconnectGracePeriod)
+}
+
+// ---------------------------------------------------------------------------
+// Rebuilding stream slots after a backend restart (see "Streams survive backend
+// restarts" in docs/refactoring-plan.md). The gateways are the source of truth for
+// which streams are live, and keep each stream's settings as metadata.
+
+// How long a restarted backend waits for the publisher and the listeners of a rebuilt
+// stream to reconnect their sockets.
+const rebuiltStreamSocketGracePeriod = 30 * 1000
+const gatewayRebuildRetryInterval = 5 * 1000
+
+// Rebuilds the slots of the given gateway streams. Streams that can't be rebuilt are
+// ended on their gateway. Returns the rebuilt slots.
+function rebuildStreamSlots(gatewayStreams: { gatewayId: string, info: GatewayStreamInfo }[]): StreamSlot[]
+{
+    const rebuiltSlots: StreamSlot[] = []
+    // Newest first: if several streams claim the same slot, the newest one wins.
+    const sortedStreams = gatewayStreams
+        .map(s => ({ ...s, key: parseStreamKey(s.info.streamKey) }))
+        .sort((a, b) => (b.key?.streamId ?? 0) - (a.key?.streamId ?? 0))
+
+    for (const { gatewayId, info, key } of sortedStreams)
+    {
+        try
+        {
+            const slot = key && roomStates[key.areaId]?.[key.roomId]?.streams[key.slotId]
+            if (slot && slot.streamKey === info.streamKey && slot.gatewayId === gatewayId)
+                continue // already known
+
+            const result = rebuildStreamSlot(gatewayId, info)
+            if (typeof result == "string")
+            {
+                log.info("Not rebuilding stream", info.streamKey, "from media gateway", gatewayId + ":", result)
+                endStream(gatewayId, info.streamKey)
+                continue
+            }
+            rebuiltSlots.push(result)
+            log.info("Rebuilt stream", info.streamKey, "from media gateway", gatewayId,
+                "publisher:", result.publisher?.user.id, "ready:", info.ready,
+                "listeners:", result.listeners.map(l => l.user.id).join(","))
+        }
+        catch (exc)
+        {
+            logException(exc, null)
+        }
+    }
+    return rebuiltSlots
+}
+
+// Returns the rebuilt slot, or the reason why the stream can't be rebuilt.
+function rebuildStreamSlot(gatewayId: string, info: GatewayStreamInfo): StreamSlot | string
+{
+    const key = parseStreamKey(info.streamKey)
+    if (!key) return "invalid stream key"
+    const slot = roomStates[key.areaId]?.[key.roomId]?.streams[key.slotId]
+    if (!slot) return "the stream slot doesn't exist"
+    if (slot.isActive) return "the slot is taken by another stream"
+    const metadata = parseStreamMetadata(info.metadata)
+    if (!metadata) return "no valid metadata"
+    const publisher = getUser(metadata.publisherUserId)
+    if (!publisher) return "unknown publisher " + metadata.publisherUserId
+    if (info.publisher && info.publisher.userId != publisher.id) return "the publisher session belongs to another user"
+    if (publisher.areaId != key.areaId || publisher.roomId != key.roomId) return "the publisher is in another room"
+    if (getAllStreamSlots().some(s => s.publisher?.user == publisher)) return "the publisher has another stream"
+
+    slot.streamId = Math.max(slot.streamId, key.streamId) // the next stream on this slot gets a new key
+    slot.streamKey = info.streamKey
+    slot.gatewayId = gatewayId
+    // Same meaning as when set by the publisher-connected event: the session that is
+    // connected and sending media, if any.
+    slot.publisherSessionId = info.ready && info.publisher ? info.publisher.sessionId : null
+    slot.isActive = true
+    slot.isReady = info.announced
+    slot.withVideo = metadata.withVideo
+    slot.withSound = metadata.withSound
+    slot.isVisibleOnlyToSpecificUsers = metadata.isVisibleOnlyToSpecificUsers
+    slot.allowedListenerIDs = metadata.allowedListenerIDs
+    slot.streamIsVtuberMode = metadata.streamIsVtuberMode
+    slot.isNicoNicoMode = metadata.isNicoNicoMode
+    slot.publisher = { user: publisher }
+    slot.listeners = []
+
+    for (const watcher of info.watchers)
+    {
+        const listener = getUser(watcher.userId)
+        if (listener
+            && listener != publisher
+            && listener.areaId == key.areaId && listener.roomId == key.roomId
+            && !isUserBlocking(publisher, listener) && !isUserBlocking(listener, publisher)
+            && (!slot.isVisibleOnlyToSpecificUsers || slot.allowedListenerIDs.includes(listener.id))
+            && !slot.listeners.some(l => l.user == listener))
+        {
+            slot.listeners.push({ user: listener })
+        }
+        else
+        {
+            log.info("Not rebuilding listener", watcher.userId, "of stream", info.streamKey)
+            kickWatcher(gatewayId, info.streamKey, watcher.userId)
+        }
+    }
+
+    // A publisher that isn't connected to the gateway right now (the connection
+    // dropped while the backend was down, or it is reconnecting) is handled like
+    // after a publisher-disconnected event.
+    if (slot.publisherSessionId === null)
+        startPublisherReconnectGracePeriod(slot)
+
+    // Publishers and listeners whose socket doesn't come back are removed, as if
+    // their socket had disconnected.
+    const streamKey = info.streamKey
+    setTimeout(async () =>
+    {
+        try
+        {
+            if (slot.streamKey !== streamKey || !slot.publisher) return
+            const publisherUser = slot.publisher.user
+            if (publisherUser.isGhost)
+            {
+                log.info(publisherUser.id, "publisher of rebuilt stream", streamKey, "didn't reconnect")
+                await clearStream(publisherUser)
+                return
+            }
+            for (const listener of slot.listeners.slice())
+                if (listener.user.isGhost)
+                {
+                    log.info(listener.user.id, "listener of rebuilt stream", streamKey, "didn't reconnect")
+                    await dropListener(listener.user, slot)
+                }
+        }
+        catch (exc)
+        {
+            logException(exc, null)
+        }
+    }, rebuiltStreamSocketGracePeriod)
+
+    return slot
+}
+
+// Called at startup, before accepting connections, so that clients reconnecting after
+// a restart get room states that already contain the rebuilt streams. A gateway that
+// can't be reached is retried in the background.
+async function rebuildStreamsFromGateways()
+{
+    const listings = await Promise.all(settings.mediaGateways.map(async gateway =>
+    {
+        for (let attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                return { gatewayId: gateway.id, list: await listStreams(gateway.id, 3000) as GatewayStreamList | null }
+            }
+            catch (exc)
+            {
+                log.error("Can't list the streams of media gateway", gateway.id, "attempt", attempt + ":", String(exc))
+                if (attempt < 3)
+                    await new Promise(resolve => setTimeout(resolve, 1000))
+            }
+        }
+        return { gatewayId: gateway.id, list: null }
+    }))
+
+    const rebuiltSlots = rebuildStreamSlots(listings.flatMap(({ gatewayId, list }) =>
+        (list?.streams ?? []).map(info => ({ gatewayId, info }))))
+    log.info("Rebuilt", rebuiltSlots.length, "streams from the media gateways")
+
+    for (const { gatewayId, list } of listings)
+        if (!list)
+            retryGatewayRebuild(gatewayId)
+}
+
+function retryGatewayRebuild(gatewayId: string)
+{
+    setTimeout(async () =>
+    {
+        let list: GatewayStreamList
+        try
+        {
+            list = await listStreams(gatewayId)
+        }
+        catch (exc)
+        {
+            log.error("Can't list the streams of media gateway", gatewayId + ":", String(exc))
+            retryGatewayRebuild(gatewayId)
+            return
+        }
+        try
+        {
+            // Events about these streams received in the meantime were ignored, since
+            // their slots were empty: the listing reflects their effects.
+            const rebuiltSlots = rebuildStreamSlots(list.streams.map(info => ({ gatewayId, info })))
+            log.info("Rebuilt", rebuiltSlots.length, "streams from media gateway", gatewayId)
+            const areaIds = new Set<string>()
+            for (const slot of rebuiltSlots)
+            {
+                sendUpdatedStreamSlotState(slot.publisher!.user)
+                areaIds.add(slot.publisher!.user.areaId)
+            }
+            for (const areaId of areaIds)
+                emitServerStats(areaId)
+        }
+        catch (exc)
+        {
+            logException(exc, null)
+        }
+    }, gatewayRebuildRetryInterval)
 }
 
 function buildJankenStateDto(areaId: string, roomId: string): JankenStateDto
@@ -2124,16 +2232,6 @@ export function logException(exception: any, user: Player | null)
         log.error("Server error:", user.id, stringifyException(exception));
     else
         log.error("Server error:", stringifyException(exception));
-
-    if (exception?.message?.match(/Couldn't attach to plugin: error '-1'/))
-    {
-        // When this exception is raised, usually it means that the janus server has broken
-        // and so far the only thing that will fix it is to restart the server, so that all streams
-        // stop and all rooms are cleared. Would be nice to find a way to prevent this problem in the first place...
-        log.error("EMERGENCY SERVER RESTART BECAUSE OF JANUS FUCKUP")
-
-        process.exit()
-    }
 }
 
 let isBackgroundTaskRunning = false
@@ -2343,8 +2441,22 @@ const port = process.env.PORT == undefined
     : Number.parseInt(process.env.PORT)
 
 restoreState()
-    .then(() =>
+    .then(async () =>
     {
+        if (isMediaGatewayConfigured())
+        {
+            // Users must be restored first, to match the streams' publishers and listeners
+            try
+            {
+                await rebuildStreamsFromGateways()
+            }
+            catch (exc)
+            {
+                logException(exc, null)
+            }
+            startHealthPolling(clearStreamsOfGateway)
+        }
+
         server.listen(port, "0.0.0.0")
         log.info("Server running on http://localhost:" + port)
     })
