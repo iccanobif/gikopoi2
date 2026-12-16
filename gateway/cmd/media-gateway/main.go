@@ -1,5 +1,5 @@
 // Command media-gateway runs the gikopoi media gateway. It's configured with
-// environment variables, see docs/setup_media_gateway.md.
+// environment variables, see docs/setup-media-gateway.md.
 package main
 
 import (

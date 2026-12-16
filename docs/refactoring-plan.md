@@ -233,9 +233,9 @@ Watcher connect and disconnect events are not needed: the backend already knows 
   - the HTTP port, published on `localhost:8090` (browser) and reached by the backend at `http://media-gateway:8080`
   - one UDP media port, 10000 (ICE-TCP is supported by the gateway with `MEDIA_GATEWAY_TCP_PORT`, but not enabled in compose)
   - `MEDIA_GATEWAY_PUBLIC_IP` from `.env` (same role as `JANUS_PUBLIC_IP`)
-- The gateway is configured with environment variables, see `docs/setup_media_gateway.md`.
+- The gateway is configured with environment variables, see `docs/setup-media-gateway.md`.
 - In production, TLS terminates at a reverse proxy in front of the gateway's HTTP port (the media ports bypass the proxy).
-- `docs/setup_janus_server.md` gets replaced by `docs/setup_media_gateway.md`.
+- `docs/setup_janus_server.md` gets replaced by `docs/setup-media-gateway.md`.
 
 ### Testing
 - **Gateway, Go tests** (`gateway/*_test.go`, run with `docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.24 go test -race ./...`): run an in-process publisher and two watchers using Pion as the client. Check that:
