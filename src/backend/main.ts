@@ -1033,9 +1033,6 @@ function roomEmit(areaId: string, roomId: string, event: string, ...msg: any[])
 
 function toStreamSlotDtoArray(user: Player, streamSlots: StreamSlot[]): StreamSlotDto[]
 {
-    if (settings.noStreamIPs.some(noStreamIP => user.ips.some(ip => ip == noStreamIP)))
-        return []
-
     return streamSlots.map((s) =>
     {
         const publisherUser = (s.publisher !== null ? s.publisher.user : null);

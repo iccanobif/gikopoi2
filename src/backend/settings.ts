@@ -21,7 +21,6 @@ interface PoiPoiSettings
     abuseIpDBApiKey: string
     adminKey: string
     censoredWordsRegex: string
-    noStreamIPs: string[],
     blockedVpnDomainRegex: string,
 }
 
@@ -52,6 +51,5 @@ export const settings: PoiPoiSettings = {
     adminKey: jsonContents.adminKey,
     // $-^ is a regex that never matches any string
     censoredWordsRegex: jsonContents.censoredWordsRegex || "$-^",
-    noStreamIPs: jsonContents.noStreamIPs || [],
     blockedVpnDomainRegex: jsonContents.blockedVpnDomainRegex || "$-^",
 }
