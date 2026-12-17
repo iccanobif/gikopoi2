@@ -562,7 +562,8 @@ io.on("connection", function (socket)
                 return
             }
 
-            const roomState = roomStates[user.areaId][user.roomId];
+            const { areaId, roomId } = user
+            const roomState = roomStates[areaId][roomId];
             const stream = roomState.streams[streamSlotId]
 
             if (!stream)
@@ -578,6 +579,14 @@ io.on("connection", function (socket)
             if (stream.publisher !== null && stream.publisher.user == user)
             {
                 await clearStream(user);
+
+                // The user may have changed room in the meantime
+                if (user.areaId != areaId || user.roomId != roomId)
+                {
+                    log.info("ERROR server-not-ok-to-stream", "user changed room", user.id, areaId, roomId, streamSlotId)
+                    socket.emit("server-not-ok-to-stream", "start_stream_unknown_error")
+                    return
+                }
             }
 
             if (stream.isActive && stream.publisher !== null)
@@ -601,7 +610,7 @@ io.on("connection", function (socket)
             }
 
             const streamId = stream.streamId + 1
-            const streamKey = makeStreamKey(user.areaId, user.roomId, streamSlotId, streamId)
+            const streamKey = makeStreamKey(areaId, roomId, streamSlotId, streamId)
 
             stream.streamId = streamId
             stream.streamKey = streamKey
@@ -691,14 +700,7 @@ io.on("connection", function (socket)
             const gateway = stream && getGateway(stream.gatewayId)
             const streamKey = stream?.streamKey
 
-            if (!stream
-                || stream.publisher === null
-                || isUserBlocking(stream.publisher.user, user)
-                || !stream.isReady
-                || !gateway
-                || !streamKey
-                || (stream.isVisibleOnlyToSpecificUsers && !stream.allowedListenerIDs.find(id => id == user.id))
-                )
+            if (!stream || !gateway || !streamKey || !canTakeStream(user, stream, streamKey))
             {
                 log.info("server-not-ok-to-take-stream", user.id, streamSlotId)
                 socket.emit("server-not-ok-to-take-stream", streamSlotId);
@@ -709,9 +711,11 @@ io.on("connection", function (socket)
             // gateway processed that before giving out a new token.
             await waitForPendingKicks(streamKey, user.id)
 
-            if (stream.streamKey !== streamKey || !stream.isActive)
+            // Everything may have changed while waiting: the user may have changed room,
+            // or blocked or been blocked by the streamer, or been removed from the allow-list.
+            if (!canTakeStream(user, stream, streamKey))
             {
-                log.info("server-not-ok-to-take-stream", user.id, streamSlotId, "stream changed")
+                log.info("server-not-ok-to-take-stream", user.id, streamSlotId, "stream or user changed")
                 socket.emit("server-not-ok-to-take-stream", streamSlotId);
                 return
             }
@@ -1765,6 +1769,23 @@ app.post("/api/login", async (req, res) =>
         res.end(stringifyException(e))
     }
 })
+
+// Whether the user may watch the stream, whose key is streamKey (the key is passed
+// separately so that callers can check that the stream is still the same one).
+function canTakeStream(user: Player, stream: StreamSlot, streamKey: string): boolean
+{
+    const key = parseStreamKey(streamKey)
+    return !!key
+        && stream.streamKey === streamKey
+        && stream.isActive
+        && stream.isReady
+        && stream.publisher !== null
+        && key.areaId == user.areaId
+        && key.roomId == user.roomId
+        && roomStates[key.areaId]?.[key.roomId]?.streams[key.slotId] === stream
+        && !isUserBlocking(stream.publisher.user, user)
+        && (!stream.isVisibleOnlyToSpecificUsers || stream.allowedListenerIDs.includes(user.id))
+}
 
 function getAllStreamSlots(): StreamSlot[]
 {
