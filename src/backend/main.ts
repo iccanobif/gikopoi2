@@ -1783,7 +1783,10 @@ function canTakeStream(user: Player, stream: StreamSlot, streamKey: string): boo
         && key.areaId == user.areaId
         && key.roomId == user.roomId
         && roomStates[key.areaId]?.[key.roomId]?.streams[key.slotId] === stream
+        // Both directions: a user who blocked the streamer is invisible to the streamer,
+        // so it mustn't be able to watch the stream unnoticed.
         && !isUserBlocking(stream.publisher.user, user)
+        && !isUserBlocking(user, stream.publisher.user)
         && (!stream.isVisibleOnlyToSpecificUsers || stream.allowedListenerIDs.includes(user.id))
 }
 
