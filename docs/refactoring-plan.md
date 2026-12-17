@@ -138,6 +138,7 @@ The backend issues a short-lived token whenever it allows a user to publish or w
   - `stream`: stream key
   - `role`: `"publish"` or `"watch"`
   - `exp`: issue time + 30 seconds. The token is only needed to *start* a session, not to keep it.
+  - `iatMs`: issue time in milliseconds on the backend's clock (strictly increasing), used to revoke the tokens of kicked watchers, see the kick endpoint below.
   - `meta` (publish tokens only): the stream's metadata, see [Streams survive backend restarts](#streams-survive-backend-restarts).
 - The backend still does all the policy checks it does today before issuing a token: slot taken, blocking, private stream allow-list, and so on.
 
@@ -164,7 +165,7 @@ Authenticated with `Authorization: Bearer <mediaGatewayAdminSecret>`. It should 
 | Method and path | Purpose |
 |---|---|
 | `DELETE /v1/admin/streams/{streamKey}` | End a stream: close the publisher and all watchers. Used by `clearStream()`. |
-| `DELETE /v1/admin/streams/{streamKey}/watchers/{userId}` | Kick one watcher. Used when a private stream's allow-list changes, when blocking, and when a listener leaves the room. |
+| `DELETE /v1/admin/streams/{streamKey}/watchers/{userId}?issuedBefore={ms}` | Kick one watcher. Used when a private stream's allow-list changes, when blocking, and when a listener leaves the room. Besides closing the user's sessions, it revokes the user's watch tokens for that stream with `iatMs <= issuedBefore` (a time on the backend's clock), otherwise the user could reconnect with a token it got before the kick. Revocations are kept for 2 minutes, much longer than tokens are valid. |
 | `GET /v1/admin/stats` | Streams, watchers per stream and bitrates, used for load balancing and server stats. |
 | `GET /v1/admin/streams` | Live streams with their state and metadata, used to rebuild the stream slots after a backend restart (see [Streams survive backend restarts](#streams-survive-backend-restarts)). |
 | `PUT /v1/admin/streams/{streamKey}/metadata` | Replace a stream's metadata (JSON body). `404` if the stream doesn't exist on the gateway. |

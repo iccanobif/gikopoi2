@@ -87,6 +87,16 @@ export function parseStreamMetadata(value: unknown): StreamMetadata | null
     }
 }
 
+// Strictly increasing millisecond timestamps, used to order token issuance and kicks
+// (see kickWatcher()): a token issued before a kick always has a smaller timestamp
+// than the kick, a token issued after it a larger one.
+let lastTimestampMs = 0
+function nextTimestampMs(): number
+{
+    lastTimestampMs = Math.max(Date.now(), lastTimestampMs + 1)
+    return lastTimestampMs
+}
+
 // Issues the token that lets a user publish or watch a stream. It's an HS256 JWT,
 // verified by the gateway with the shared mediaGatewaySecret. Publish tokens carry
 // the stream's metadata, which the gateway stores.
@@ -99,6 +109,7 @@ export function issueToken(userId: string, streamKey: string, role: MediaGateway
         stream: streamKey,
         role,
         iat: now,
+        iatMs: nextTimestampMs(),
         exp: now + tokenTtlSeconds,
         ...(meta ? { meta } : {}),
     })).toString("base64url")
@@ -249,11 +260,16 @@ export async function endStream(gatewayId: string, streamKey: string): Promise<v
 // kick could close the user's new watcher session.
 const pendingKicks = new Map<string, Promise<void>>()
 
+// Closes the user's watcher sessions of the stream and revokes the watch tokens the
+// user got for it until now, so that the user can't reconnect with one of them.
 export function kickWatcher(gatewayId: string, streamKey: string, userId: string): Promise<void>
 {
     const gateway = getGateway(gatewayId)
     if (!gateway) return Promise.resolve()
 
+    // Taken now and not when the request is sent, which may be later if another kick
+    // for the same user and stream is pending.
+    const issuedBefore = nextTimestampMs()
     const kickKey = streamKey + "|" + userId
     const previousKick = pendingKicks.get(kickKey) ?? Promise.resolve()
     const kick = previousKick.then(async () =>
@@ -262,7 +278,7 @@ export function kickWatcher(gatewayId: string, streamKey: string, userId: string
         {
             log.info("Media gateway", gatewayId, "kicking watcher", userId, "from stream", streamKey)
             await adminRequest(gateway, "DELETE", "/v1/admin/streams/" + encodeURIComponent(streamKey)
-                + "/watchers/" + encodeURIComponent(userId))
+                + "/watchers/" + encodeURIComponent(userId) + "?issuedBefore=" + issuedBefore)
         }
         catch (exc)
         {

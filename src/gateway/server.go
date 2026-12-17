@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -106,6 +107,9 @@ type Server struct {
 	streams  map[string]*stream
 	sessions map[string]*session
 	closed   bool
+	// revokedWatchTokens maps streamKey|userId to the latest kick of that user from
+	// that stream, see isWatchTokenRevokedLocked.
+	revokedWatchTokens map[string]watchTokenRevocation
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -127,6 +131,8 @@ func New(cfg Config) (*Server, error) {
 		streams:    map[string]*stream{},
 		sessions:   map[string]*session{},
 		stop:       make(chan struct{}),
+
+		revokedWatchTokens: map[string]watchTokenRevocation{},
 	}
 
 	se := webrtc.SettingEngine{}
@@ -668,6 +674,11 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
+	if s.isWatchTokenRevokedLocked(key, claims) {
+		s.mu.Unlock()
+		httpError(w, http.StatusForbidden, errRevokedToken.Error())
+		return
+	}
 	st := s.streams[key]
 	if st == nil || !st.ready {
 		s.mu.Unlock()
@@ -725,6 +736,13 @@ func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		_ = pc.Close()
 		httpError(w, http.StatusConflict, "the stream changed, try again")
+		return
+	}
+	// Checked again: the user may have been kicked while the offer was negotiated.
+	if s.isWatchTokenRevokedLocked(key, claims) {
+		s.mu.Unlock()
+		_ = pc.Close()
+		httpError(w, http.StatusForbidden, errRevokedToken.Error())
 		return
 	}
 	// One watcher session per user and stream: a new one replaces the old one.
@@ -860,11 +878,65 @@ func (s *Server) handleEndStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Closing the sessions of a kicked watcher isn't enough: the watch tokens the user
+// already has are valid for a few more seconds, and would let the user connect again.
+// So a kick also revokes them: the backend sends with the kick its current time
+// (issuedBefore, in milliseconds on its own clock), and watch tokens of that user for
+// that stream issued at or before that time are rejected. Tokens issued after the kick,
+// for example when the user is allowed to watch again, are accepted.
+//
+// A revocation is kept for watchTokenRevocationRetention, much longer than the tokens
+// issued by the backend are valid, then forgotten.
+const watchTokenRevocationRetention = 2 * time.Minute
+
+var errRevokedToken = errors.New("token revoked")
+
+type watchTokenRevocation struct {
+	issuedBeforeMs int64     // backend clock
+	recordedAt     time.Time // gateway clock, for pruning
+}
+
+func watchTokenRevocationKey(streamKey, userID string) string {
+	return streamKey + "|" + userID
+}
+
+func (s *Server) isWatchTokenRevokedLocked(streamKey string, claims *TokenClaims) bool {
+	revocation, ok := s.revokedWatchTokens[watchTokenRevocationKey(streamKey, claims.Subject)]
+	return ok && claims.IssuedAtMs <= revocation.issuedBeforeMs
+}
+
+func (s *Server) pruneWatchTokenRevocationsLocked(now time.Time) {
+	for key, revocation := range s.revokedWatchTokens {
+		if now.Sub(revocation.recordedAt) > watchTokenRevocationRetention {
+			delete(s.revokedWatchTokens, key)
+		}
+	}
+}
+
 func (s *Server) handleKickWatcher(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
 	userID := r.PathValue("userId")
+	// Without issuedBefore (an older backend) the user's sessions are closed but its
+	// tokens aren't revoked.
+	var issuedBeforeMs int64
+	hasIssuedBefore := false
+	if value := r.URL.Query().Get("issuedBefore"); value != "" {
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			httpError(w, http.StatusBadRequest, "invalid issuedBefore")
+			return
+		}
+		issuedBeforeMs, hasIssuedBefore = parsed, true
+	}
 	var toClose []*session
 	s.mu.Lock()
+	if hasIssuedBefore {
+		revocationKey := watchTokenRevocationKey(key, userID)
+		// Kicks can arrive out of order: keep the latest.
+		if previous, ok := s.revokedWatchTokens[revocationKey]; !ok || previous.issuedBeforeMs < issuedBeforeMs {
+			s.revokedWatchTokens[revocationKey] = watchTokenRevocation{issuedBeforeMs: issuedBeforeMs, recordedAt: time.Now()}
+		}
+	}
 	if st := s.streams[key]; st != nil {
 		for _, watcher := range st.watchers {
 			if watcher.userID == userID {
@@ -1038,8 +1110,9 @@ func (s *Server) statsLoop() {
 		select {
 		case <-s.stop:
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
 			s.mu.Lock()
+			s.pruneWatchTokenRevocationsLocked(now)
 			for _, st := range s.streams {
 				for _, track := range st.tracks {
 					total := track.totalBits.Load()

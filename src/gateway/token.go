@@ -24,6 +24,11 @@ type TokenClaims struct {
 	// value the gateway stores and returns in GET /v1/admin/streams, so that a
 	// restarted backend can rebuild its state.
 	Meta json.RawMessage `json:"meta,omitempty"`
+	// IssuedAtMs is when the backend issued the token, in milliseconds on the backend's
+	// clock. Kicks carry a time on the same clock, so the gateway can reject the
+	// tokens a kicked watcher still holds without comparing clocks (see
+	// Server.isWatchTokenRevokedLocked).
+	IssuedAtMs int64 `json:"iatMs,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -37,9 +42,10 @@ func SignToken(secret, userID, streamKey, role string, ttl time.Duration) (strin
 func SignTokenWithMeta(secret, userID, streamKey, role string, ttl time.Duration, meta json.RawMessage) (string, error) {
 	now := time.Now()
 	claims := TokenClaims{
-		Stream: streamKey,
-		Role:   role,
-		Meta:   meta,
+		Stream:     streamKey,
+		Role:       role,
+		Meta:       meta,
+		IssuedAtMs: now.UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			IssuedAt:  jwt.NewNumericDate(now),

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -464,6 +465,57 @@ func TestKickWatcher(t *testing.T) {
 	}
 	if stats := env.stats(); stats.WatcherCount != 1 || stats.Streams[0].Watchers[0].UserID != "watcher1" {
 		t.Fatalf("unexpected stats: %+v", stats)
+	}
+}
+
+func TestKickRevokesWatchTokens(t *testing.T) {
+	env := newTestEnv(t)
+	env.publish("publisher", testStreamKey)
+	env.waitPublisherConnected(1)
+
+	oldToken := env.token("watcher", testStreamKey, roleWatch)
+	otherUserToken := env.token("other", testStreamKey, roleWatch)
+	_, offer := env.newWatcherOffer()
+	if resp, body := env.postOffer("/v1/watch/"+testStreamKey, oldToken, offer); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("watch: status %d: %s", resp.StatusCode, body)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+	kickPath := fmt.Sprintf("/v1/admin/streams/%s/watchers/watcher?issuedBefore=%d", testStreamKey, time.Now().UnixMilli())
+	if status := env.admin(http.MethodDelete, kickPath); status != http.StatusNoContent {
+		t.Fatalf("kick: status %d", status)
+	}
+
+	// The kicked user can't come back with a token it got before the kick...
+	_, offer = env.newWatcherOffer()
+	if resp, body := env.postOffer("/v1/watch/"+testStreamKey, oldToken, offer); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("watch with a revoked token: status %d, want 403: %s", resp.StatusCode, body)
+	}
+	// ...but can with a token issued after it.
+	time.Sleep(2 * time.Millisecond)
+	env.watch("watcher", testStreamKey).waitReceiving(t, 10)
+	// Other users' tokens aren't affected.
+	_, offer = env.newWatcherOffer()
+	if resp, body := env.postOffer("/v1/watch/"+testStreamKey, otherUserToken, offer); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("watch with another user's token: status %d: %s", resp.StatusCode, body)
+	}
+
+	if status := env.admin(http.MethodDelete, "/v1/admin/streams/"+testStreamKey+"/watchers/watcher?issuedBefore=abc"); status != http.StatusBadRequest {
+		t.Fatalf("kick with invalid issuedBefore: status %d, want 400", status)
+	}
+}
+
+func TestWatchTokenRevocationsArePruned(t *testing.T) {
+	env := newTestEnv(t)
+	env.gateway.mu.Lock()
+	env.gateway.revokedWatchTokens["old"] = watchTokenRevocation{recordedAt: time.Now().Add(-watchTokenRevocationRetention - time.Second)}
+	env.gateway.revokedWatchTokens["new"] = watchTokenRevocation{recordedAt: time.Now()}
+	env.gateway.pruneWatchTokenRevocationsLocked(time.Now())
+	_, hasOld := env.gateway.revokedWatchTokens["old"]
+	_, hasNew := env.gateway.revokedWatchTokens["new"]
+	env.gateway.mu.Unlock()
+	if hasOld || !hasNew {
+		t.Fatalf("hasOld: %v, hasNew: %v", hasOld, hasNew)
 	}
 }
 
