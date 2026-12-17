@@ -108,7 +108,7 @@ Go + [Pion](https://github.com/pion/webrtc):
 - It produces a single static binary and a tiny Docker image.
 - Prior art to borrow from: Pion's `broadcast` example and the Broadcast Box project, which does essentially this with WHIP/WHEP.
 
-The code lives in `gateway/` in this repository, as its own Go module.
+The code lives in `src/gateway/` in this repository, as its own Go module.
 
 ### Architecture
 
@@ -228,7 +228,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 - **Keep the iPhone workaround** that calls `videoElement.play()` synchronously in the click handler before negotiation starts.
 
 ### Deployment
-- `gateway/Dockerfile`: multi-stage build that ends in a distroless or `scratch` image.
+- `src/gateway/Dockerfile`: multi-stage build that ends in a distroless or `scratch` image.
 - `docker-compose.gateway.yml` replaces `docker-compose.janus.yml`, and `docker-compose.yml` includes it. It has:
   - the HTTP port, published on `localhost:8090` (browser) and reached by the backend at `http://media-gateway:8080`
   - one UDP media port, 10000 (ICE-TCP is supported by the gateway with `MEDIA_GATEWAY_TCP_PORT`, but not enabled in compose)
@@ -238,7 +238,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 - `docs/setup_janus_server.md` gets replaced by `docs/setup-media-gateway.md`.
 
 ### Testing
-- **Gateway, Go tests** (`gateway/*_test.go`, run with `docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...`): run an in-process publisher and two watchers using Pion as the client. Check that:
+- **Gateway, Go tests** (`src/gateway/*_test.go`, run with `docker run --rm -v "$PWD/src/gateway:/src" -w /src golang:1.27.5 go test -race ./...`): run an in-process publisher and two watchers using Pion as the client. Check that:
   - watchers receive RTP
   - a new watcher triggers a PLI to the publisher
   - kicking a watcher or ending a stream closes the right PeerConnections
@@ -251,7 +251,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 - **Manual**: the device matrix in "Tests to perform on all kinds of devices" below, with iPhone being the most likely to break.
 
 ### Migration steps
-1. `[completed]` Gateway prototype in `gateway/`: publish and watch endpoints, token verification, forwarding, PLI on join. Docker compose file for local development.
+1. `[completed]` Gateway prototype in `src/gateway/`: publish and watch endpoints, token verification, forwarding, PLI on join. Docker compose file for local development.
 2. `[completed]` Gateway admin API, webhook events, timeouts, Go tests.
 3. `[completed]` Backend: `media-gateway.ts`, new settings, `StreamSlot` changes, socket protocol changes, webhook endpoint.
 4. `[completed]` Frontend: rewrite `rtcpeer.ts`, update `main.ts` stream flow.

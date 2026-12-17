@@ -1,6 +1,6 @@
 # Setting up a media gateway server
 
-The media gateway (`gateway/` in this repository) relays WebRTC streams: browsers publish
+The media gateway (`src/gateway/` in this repository) relays WebRTC streams: browsers publish
 and watch streams on it directly, using tokens issued by the backend. See
 "Design: media gateway" in `refactoring-plan.md` for how it works.
 
@@ -63,7 +63,7 @@ docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
 2. Build and run the image (or the binary, `go build ./cmd/media-gateway`):
 
    ```sh
-   docker build -t gikopoi-media-gateway gateway/
+   docker build -t gikopoi-media-gateway src/gateway/
    docker run -d --restart unless-stopped --name media-gateway \
        -p 127.0.0.1:8080:8080 -p 10000:10000/udp \
        -e MEDIA_GATEWAY_PUBLIC_IP=<SERVER IP ADDRESS> \

@@ -1,4 +1,4 @@
-// The only code that talks to the media gateways (see gateway/ and
+// The only code that talks to the media gateways (see src/gateway/ and
 // docs/refactoring-plan.md, "Design: media gateway").
 import { createHmac, timingSafeEqual } from "crypto"
 import log from "loglevel"

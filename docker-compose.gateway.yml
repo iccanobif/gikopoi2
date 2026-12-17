@@ -4,7 +4,7 @@
 # in .env); docker-compose.yml includes it, so the full stack also gets it.
 services:
   media-gateway:
-    build: ./gateway
+    build: ./src/gateway
     environment:
       # The gateway advertises this IP in its ICE candidate instead of the container IP,
       # so that browsers can reach the UDP port published below. It can't be 127.0.0.1,
