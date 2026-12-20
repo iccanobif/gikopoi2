@@ -38,7 +38,7 @@ export function getGateway(gatewayId: string | null): MediaGatewaySettings | nul
 
 // The settings of a stream, stored on the gateway as an opaque JSON value (sent in the
 // publish token and with updateStreamMetadata()), so that a restarted backend can
-// rebuild the stream slot from GET /v1/admin/streams.
+// rebuild the stream slot from GET /admin/streams.
 export interface StreamMetadata
 {
     publisherUserId: string
@@ -189,7 +189,7 @@ export async function updateStreamMetadata(gatewayId: string, streamKey: string,
     if (!gateway) return
     try
     {
-        await adminRequest(gateway, "PUT", "/v1/admin/streams/" + encodeURIComponent(streamKey) + "/metadata", { body: meta })
+        await adminRequest(gateway, "PUT", "/admin/streams/" + encodeURIComponent(streamKey) + "/metadata", { body: meta })
     }
     catch (exc)
     {
@@ -198,7 +198,7 @@ export async function updateStreamMetadata(gatewayId: string, streamKey: string,
     }
 }
 
-// Response of GET /v1/admin/streams
+// Response of GET /admin/streams
 export interface GatewaySessionInfo
 {
     sessionId: string
@@ -229,7 +229,7 @@ export async function listStreams(gatewayId: string, timeout = adminRequestTimeo
 {
     const gateway = getGateway(gatewayId)
     if (!gateway) throw new Error("Unknown media gateway " + gatewayId)
-    const response = await adminRequest(gateway, "GET", "/v1/admin/streams", { timeout })
+    const response = await adminRequest(gateway, "GET", "/admin/streams", { timeout })
     const list = await response.json() as GatewayStreamList
     if (typeof list?.instanceId != "string" || !Array.isArray(list.streams))
         throw new Error("Media gateway " + gatewayId + " sent an invalid stream list")
@@ -247,7 +247,7 @@ export async function endStream(gatewayId: string, streamKey: string): Promise<v
     try
     {
         log.info("Media gateway", gatewayId, "ending stream", streamKey)
-        await adminRequest(gateway, "DELETE", "/v1/admin/streams/" + encodeURIComponent(streamKey))
+        await adminRequest(gateway, "DELETE", "/admin/streams/" + encodeURIComponent(streamKey))
     }
     catch (exc)
     {
@@ -277,7 +277,7 @@ export function kickWatcher(gatewayId: string, streamKey: string, userId: string
         try
         {
             log.info("Media gateway", gatewayId, "kicking watcher", userId, "from stream", streamKey)
-            await adminRequest(gateway, "DELETE", "/v1/admin/streams/" + encodeURIComponent(streamKey)
+            await adminRequest(gateway, "DELETE", "/admin/streams/" + encodeURIComponent(streamKey)
                 + "/watchers/" + encodeURIComponent(userId) + "?issuedBefore=" + issuedBefore)
         }
         catch (exc)
@@ -312,7 +312,7 @@ export function startHealthPolling(onGatewayLost: (gatewayId: string) => Promise
         let instanceId: string | null = null
         try
         {
-            const response = await adminRequest(gateway, "GET", "/v1/health")
+            const response = await adminRequest(gateway, "GET", "/health")
             instanceId = (await response.json()).instanceId ?? null
         }
         catch (exc)

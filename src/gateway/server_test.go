@@ -263,14 +263,14 @@ func (env *testEnv) publishWithToken(streamKey, token string) *testPublisher {
 	if err := pc.SetLocalDescription(offer); err != nil {
 		t.Fatal(err)
 	}
-	resp, body := env.postOffer("/v1/publish/"+streamKey, token, offer.SDP)
+	resp, body := env.postOffer("/publish/"+streamKey, token, offer.SDP)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("publish: status %d: %s", resp.StatusCode, body)
 	}
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: body}); err != nil {
 		t.Fatal(err)
 	}
-	p.sessionURL = env.resolveLocation(resp, "/v1/publish/"+streamKey)
+	p.sessionURL = env.resolveLocation(resp, "/publish/"+streamKey)
 
 	go func() {
 		videoTicker := time.NewTicker(33 * time.Millisecond)
@@ -360,14 +360,14 @@ func (env *testEnv) watch(userID, streamKey string) *testWatcher {
 			counter.Add(1)
 		}
 	})
-	resp, body := env.postOffer("/v1/watch/"+streamKey, env.token(userID, streamKey, roleWatch), offer)
+	resp, body := env.postOffer("/watch/"+streamKey, env.token(userID, streamKey, roleWatch), offer)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("watch: status %d: %s", resp.StatusCode, body)
 	}
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: body}); err != nil {
 		t.Fatal(err)
 	}
-	w.sessionURL = env.resolveLocation(resp, "/v1/watch/"+streamKey)
+	w.sessionURL = env.resolveLocation(resp, "/watch/"+streamKey)
 	return w
 }
 
@@ -451,7 +451,7 @@ func TestKickWatcher(t *testing.T) {
 	watcher1.waitReceiving(t, 10)
 	watcher2.waitReceiving(t, 10)
 
-	if status := env.admin(http.MethodDelete, "/v1/admin/streams/"+testStreamKey+"/watchers/watcher2"); status != http.StatusNoContent {
+	if status := env.admin(http.MethodDelete, "/admin/streams/"+testStreamKey+"/watchers/watcher2"); status != http.StatusNoContent {
 		t.Fatalf("kick: status %d", status)
 	}
 
@@ -476,19 +476,19 @@ func TestKickRevokesWatchTokens(t *testing.T) {
 	oldToken := env.token("watcher", testStreamKey, roleWatch)
 	otherUserToken := env.token("other", testStreamKey, roleWatch)
 	_, offer := env.newWatcherOffer()
-	if resp, body := env.postOffer("/v1/watch/"+testStreamKey, oldToken, offer); resp.StatusCode != http.StatusCreated {
+	if resp, body := env.postOffer("/watch/"+testStreamKey, oldToken, offer); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("watch: status %d: %s", resp.StatusCode, body)
 	}
 
 	time.Sleep(2 * time.Millisecond)
-	kickPath := fmt.Sprintf("/v1/admin/streams/%s/watchers/watcher?issuedBefore=%d", testStreamKey, time.Now().UnixMilli())
+	kickPath := fmt.Sprintf("/admin/streams/%s/watchers/watcher?issuedBefore=%d", testStreamKey, time.Now().UnixMilli())
 	if status := env.admin(http.MethodDelete, kickPath); status != http.StatusNoContent {
 		t.Fatalf("kick: status %d", status)
 	}
 
 	// The kicked user can't come back with a token it got before the kick...
 	_, offer = env.newWatcherOffer()
-	if resp, body := env.postOffer("/v1/watch/"+testStreamKey, oldToken, offer); resp.StatusCode != http.StatusForbidden {
+	if resp, body := env.postOffer("/watch/"+testStreamKey, oldToken, offer); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("watch with a revoked token: status %d, want 403: %s", resp.StatusCode, body)
 	}
 	// ...but can with a token issued after it.
@@ -496,11 +496,11 @@ func TestKickRevokesWatchTokens(t *testing.T) {
 	env.watch("watcher", testStreamKey).waitReceiving(t, 10)
 	// Other users' tokens aren't affected.
 	_, offer = env.newWatcherOffer()
-	if resp, body := env.postOffer("/v1/watch/"+testStreamKey, otherUserToken, offer); resp.StatusCode != http.StatusCreated {
+	if resp, body := env.postOffer("/watch/"+testStreamKey, otherUserToken, offer); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("watch with another user's token: status %d: %s", resp.StatusCode, body)
 	}
 
-	if status := env.admin(http.MethodDelete, "/v1/admin/streams/"+testStreamKey+"/watchers/watcher?issuedBefore=abc"); status != http.StatusBadRequest {
+	if status := env.admin(http.MethodDelete, "/admin/streams/"+testStreamKey+"/watchers/watcher?issuedBefore=abc"); status != http.StatusBadRequest {
 		t.Fatalf("kick with invalid issuedBefore: status %d, want 400", status)
 	}
 }
@@ -532,7 +532,7 @@ func TestEndStream(t *testing.T) {
 	otherPublisher := env.publish("other", "for:bar:1:1")
 	env.waitPublisherConnected(2)
 
-	if status := env.admin(http.MethodDelete, "/v1/admin/streams/"+testStreamKey); status != http.StatusNoContent {
+	if status := env.admin(http.MethodDelete, "/admin/streams/"+testStreamKey); status != http.StatusNoContent {
 		t.Fatalf("end stream: status %d", status)
 	}
 	waitFor(t, "publisher and watchers to go down", 10*time.Second, func() bool {
@@ -552,7 +552,7 @@ func TestEndStream(t *testing.T) {
 	}
 
 	_, offer := env.newWatcherOffer()
-	resp, _ := env.postOffer("/v1/watch/"+testStreamKey, env.token("watcher3", testStreamKey, roleWatch), offer)
+	resp, _ := env.postOffer("/watch/"+testStreamKey, env.token("watcher3", testStreamKey, roleWatch), offer)
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("watching an ended stream: status %d, want 409", resp.StatusCode)
 	}
@@ -631,7 +631,7 @@ func TestPublisherReconnectKeepsWatchers(t *testing.T) {
 func TestWatchWithoutPublisher(t *testing.T) {
 	env := newTestEnv(t)
 	_, offer := env.newWatcherOffer()
-	resp, _ := env.postOffer("/v1/watch/"+testStreamKey, env.token("watcher", testStreamKey, roleWatch), offer)
+	resp, _ := env.postOffer("/watch/"+testStreamKey, env.token("watcher", testStreamKey, roleWatch), offer)
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("status %d, want 409", resp.StatusCode)
 	}
@@ -655,16 +655,16 @@ func TestTokenRejection(t *testing.T) {
 		token string
 		want  int
 	}{
-		{"missing token", "/v1/publish/" + testStreamKey, "", http.StatusUnauthorized},
-		{"garbage", "/v1/publish/" + testStreamKey, "not-a-jwt", http.StatusUnauthorized},
-		{"expired", "/v1/publish/" + testStreamKey, expired, http.StatusUnauthorized},
-		{"wrong secret", "/v1/publish/" + testStreamKey, wrongSecret, http.StatusUnauthorized},
-		{"no subject", "/v1/publish/" + testStreamKey, noSubject, http.StatusUnauthorized},
-		{"no expiry", "/v1/publish/" + testStreamKey, noExpiry, http.StatusUnauthorized},
-		{"alg none", "/v1/publish/" + testStreamKey, unsigned, http.StatusUnauthorized},
-		{"other stream", "/v1/publish/for:bar:0:2", env.token("user", testStreamKey, rolePublish), http.StatusForbidden},
-		{"watch token used to publish", "/v1/publish/" + testStreamKey, env.token("user", testStreamKey, roleWatch), http.StatusForbidden},
-		{"publish token used to watch", "/v1/watch/" + testStreamKey, env.token("user", testStreamKey, rolePublish), http.StatusForbidden},
+		{"missing token", "/publish/" + testStreamKey, "", http.StatusUnauthorized},
+		{"garbage", "/publish/" + testStreamKey, "not-a-jwt", http.StatusUnauthorized},
+		{"expired", "/publish/" + testStreamKey, expired, http.StatusUnauthorized},
+		{"wrong secret", "/publish/" + testStreamKey, wrongSecret, http.StatusUnauthorized},
+		{"no subject", "/publish/" + testStreamKey, noSubject, http.StatusUnauthorized},
+		{"no expiry", "/publish/" + testStreamKey, noExpiry, http.StatusUnauthorized},
+		{"alg none", "/publish/" + testStreamKey, unsigned, http.StatusUnauthorized},
+		{"other stream", "/publish/for:bar:0:2", env.token("user", testStreamKey, rolePublish), http.StatusForbidden},
+		{"watch token used to publish", "/publish/" + testStreamKey, env.token("user", testStreamKey, roleWatch), http.StatusForbidden},
+		{"publish token used to watch", "/watch/" + testStreamKey, env.token("user", testStreamKey, rolePublish), http.StatusForbidden},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -677,7 +677,7 @@ func TestTokenRejection(t *testing.T) {
 
 	t.Run("admin API", func(t *testing.T) {
 		for _, auth := range []string{"", "Bearer wrong", "Bearer " + testTokenSecret} {
-			req, _ := http.NewRequest(http.MethodGet, env.http.URL+"/v1/admin/stats", nil)
+			req, _ := http.NewRequest(http.MethodGet, env.http.URL+"/admin/stats", nil)
 			if auth != "" {
 				req.Header.Set("Authorization", auth)
 			}
@@ -690,7 +690,7 @@ func TestTokenRejection(t *testing.T) {
 				t.Fatalf("auth %q: status %d, want 401", auth, resp.StatusCode)
 			}
 		}
-		if status := env.admin(http.MethodGet, "/v1/admin/stats"); status != http.StatusOK {
+		if status := env.admin(http.MethodGet, "/admin/stats"); status != http.StatusOK {
 			t.Fatalf("valid admin secret: status %d", status)
 		}
 	})
@@ -710,9 +710,9 @@ func (env *testEnv) adminWithBody(method, path, body, secret string) int {
 	return resp.StatusCode
 }
 
-// listStreams calls GET /v1/admin/streams through HTTP, like the backend does.
+// listStreams calls GET /admin/streams through HTTP, like the backend does.
 func (env *testEnv) listStreams() StreamList {
-	req, _ := http.NewRequest(http.MethodGet, env.http.URL+"/v1/admin/streams", nil)
+	req, _ := http.NewRequest(http.MethodGet, env.http.URL+"/admin/streams", nil)
 	req.Header.Set("Authorization", "Bearer "+testAdminSecret)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -788,7 +788,7 @@ func TestListStreamsAndMetadata(t *testing.T) {
 	}
 
 	// PUT replaces the metadata.
-	path := "/v1/admin/streams/" + testStreamKey + "/metadata"
+	path := "/admin/streams/" + testStreamKey + "/metadata"
 	if status := env.adminWithBody(http.MethodPut, path, `{"allowedListenerIDs":["a","b"]}`, testAdminSecret); status != http.StatusNoContent {
 		t.Fatalf("put metadata: status %d", status)
 	}
@@ -798,13 +798,13 @@ func TestListStreamsAndMetadata(t *testing.T) {
 	if status := env.adminWithBody(http.MethodPut, path, `{not json`, testAdminSecret); status != http.StatusBadRequest {
 		t.Fatalf("invalid metadata: status %d, want 400", status)
 	}
-	if status := env.adminWithBody(http.MethodPut, "/v1/admin/streams/for:bar:5:5/metadata", `{}`, testAdminSecret); status != http.StatusNotFound {
+	if status := env.adminWithBody(http.MethodPut, "/admin/streams/for:bar:5:5/metadata", `{}`, testAdminSecret); status != http.StatusNotFound {
 		t.Fatalf("metadata of unknown stream: status %d, want 404", status)
 	}
 	if status := env.adminWithBody(http.MethodPut, path, `{}`, "wrong"); status != http.StatusUnauthorized {
 		t.Fatalf("metadata with bad secret: status %d, want 401", status)
 	}
-	if status := env.adminWithBody(http.MethodGet, "/v1/admin/streams", "", ""); status != http.StatusUnauthorized {
+	if status := env.adminWithBody(http.MethodGet, "/admin/streams", "", ""); status != http.StatusUnauthorized {
 		t.Fatalf("list without secret: status %d, want 401", status)
 	}
 
@@ -834,7 +834,7 @@ func TestListStreamsAndMetadata(t *testing.T) {
 	}
 
 	// Ended streams are not listed.
-	env.admin(http.MethodDelete, "/v1/admin/streams/"+testStreamKey)
+	env.admin(http.MethodDelete, "/admin/streams/"+testStreamKey)
 	if list := env.listStreams(); len(list.Streams) != 0 {
 		t.Fatalf("ended stream still listed: %+v", list)
 	}
@@ -851,7 +851,7 @@ func TestListStreamsWithoutMetadata(t *testing.T) {
 
 func TestCORS(t *testing.T) {
 	env := newTestEnv(t)
-	req, _ := http.NewRequest(http.MethodOptions, env.http.URL+"/v1/publish/"+testStreamKey, nil)
+	req, _ := http.NewRequest(http.MethodOptions, env.http.URL+"/publish/"+testStreamKey, nil)
 	req.Header.Set("Origin", "https://gikopoipoi.net")
 	req.Header.Set("Access-Control-Request-Method", "POST")
 	resp, err := http.DefaultClient.Do(req)

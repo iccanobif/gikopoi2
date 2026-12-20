@@ -147,15 +147,15 @@ All endpoints are served over HTTPS (browsers block mixed content and media capt
 
 | Method and path | Body | Response |
 |---|---|---|
-| `POST /v1/publish/{streamKey}` | SDP offer (`application/sdp`), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: ../sessions/{sessionId}` |
-| `POST /v1/watch/{streamKey}` | SDP offer (recvonly), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: ../sessions/{sessionId}`; `409` if the publisher is not connected yet |
-| `DELETE /v1/sessions/{sessionId}` | – | `204`, `404` for unknown sessions |
+| `POST /publish/{streamKey}` | SDP offer (`application/sdp`), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: ../sessions/{sessionId}` |
+| `POST /watch/{streamKey}` | SDP offer (recvonly), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: ../sessions/{sessionId}`; `409` if the publisher is not connected yet |
+| `DELETE /sessions/{sessionId}` | – | `204`, `404` for unknown sessions |
 
-The `Location` header is relative to the request URL (it resolves to `/v1/sessions/{sessionId}`), so that it keeps working when a reverse proxy serves the gateway under a path prefix.
+The `Location` header is relative to the request URL (it resolves to `/sessions/{sessionId}`), so that it keeps working when a reverse proxy serves the gateway under a path prefix.
 
 Errors: `400` malformed SDP, `401` missing, malformed, badly signed or expired token, `403` token does not match the path or role, `409` no live publisher (watch only), `415` no codec in common.
 
-A second `POST /v1/publish` for the same stream key replaces the previous publisher session (so there is no `409` for publish: a valid token is enough). This makes the client's reconnect logic work without extra coordination. Watchers stay connected across the replacement: their tracks are kept, and sequence numbers and timestamps are rewritten so that they see one continuous stream (if the new publisher uses a different codec, the watchers are closed instead, and their clients reconnect).
+A second `POST /publish` for the same stream key replaces the previous publisher session (so there is no `409` for publish: a valid token is enough). This makes the client's reconnect logic work without extra coordination. Watchers stay connected across the replacement: their tracks are kept, and sequence numbers and timestamps are rewritten so that they see one continuous stream (if the new publisher uses a different codec, the watchers are closed instead, and their clients reconnect).
 
 `DELETE` on a publisher session ends the whole stream (publisher and watchers): that's what happens when a streamer stops streaming. A watcher session can only be deleted by itself. Each user has at most one watcher session per stream: a new one replaces the old one.
 
@@ -164,12 +164,12 @@ Authenticated with `Authorization: Bearer <mediaGatewayAdminSecret>`. It should 
 
 | Method and path | Purpose |
 |---|---|
-| `DELETE /v1/admin/streams/{streamKey}` | End a stream: close the publisher and all watchers. Used by `clearStream()`. |
-| `DELETE /v1/admin/streams/{streamKey}/watchers/{userId}?issuedBefore={ms}` | Kick one watcher. Used when a private stream's allow-list changes, when blocking, and when a listener leaves the room. Besides closing the user's sessions, it revokes the user's watch tokens for that stream with `iatMs <= issuedBefore` (a time on the backend's clock), otherwise the user could reconnect with a token it got before the kick. Revocations are kept for 2 minutes, much longer than tokens are valid. |
-| `GET /v1/admin/stats` | Streams, watchers per stream and bitrates, used for load balancing and server stats. |
-| `GET /v1/admin/streams` | Live streams with their state and metadata, used to rebuild the stream slots after a backend restart (see [Streams survive backend restarts](#streams-survive-backend-restarts)). |
-| `PUT /v1/admin/streams/{streamKey}/metadata` | Replace a stream's metadata (JSON body). `404` if the stream doesn't exist on the gateway. |
-| `GET /v1/health` | Liveness check: `{ status, instanceId, startedAt }`. Public. `instanceId` changes when the gateway restarts. |
+| `DELETE /admin/streams/{streamKey}` | End a stream: close the publisher and all watchers. Used by `clearStream()`. |
+| `DELETE /admin/streams/{streamKey}/watchers/{userId}?issuedBefore={ms}` | Kick one watcher. Used when a private stream's allow-list changes, when blocking, and when a listener leaves the room. Besides closing the user's sessions, it revokes the user's watch tokens for that stream with `iatMs <= issuedBefore` (a time on the backend's clock), otherwise the user could reconnect with a token it got before the kick. Revocations are kept for 2 minutes, much longer than tokens are valid. |
+| `GET /admin/stats` | Streams, watchers per stream and bitrates, used for load balancing and server stats. |
+| `GET /admin/streams` | Live streams with their state and metadata, used to rebuild the stream slots after a backend restart (see [Streams survive backend restarts](#streams-survive-backend-restarts)). |
+| `PUT /admin/streams/{streamKey}/metadata` | Replace a stream's metadata (JSON body). `404` if the stream doesn't exist on the gateway. |
+| `GET /health` | Liveness check: `{ status, instanceId, startedAt }`. Public. `instanceId` changes when the gateway restarts. |
 
 ### Gateway → backend events (webhook)
 `POST {backendUrl}/api/media-gateway/events`, authenticated with the same admin secret. The body is `{ type, streamKey, sessionId, userId }`, where `type` is one of:
@@ -190,7 +190,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
   - When a watcher connects, send a PLI to the publisher so the new watcher gets a keyframe immediately.
   - Forward watchers' PLI/FIR to the publisher, rate-limited (at most one per second per stream) so a bad watcher can't make the publisher spam keyframes.
 - **Timeouts**: a publisher or watcher session that does not connect within 10 seconds is closed. ICE times out after 5 seconds without traffic (disconnected) and 10 more seconds (failed). When a publisher's connection fails, its watchers are kept for 60 seconds, waiting for the publisher to reconnect or for the backend to end the stream; after that the stream is ended. Watchers are closed when the stream ends.
-- **State**: everything is in memory. If the gateway restarts, all its streams end (same as Janus today), and the backend notices via `/v1/health` and clears the affected slots.
+- **State**: everything is in memory. If the gateway restarts, all its streams end (same as Janus today), and the backend notices via `/health` and clears the affected slots.
 
 ### Backend changes (`src/backend`)
 - **Settings** (`settings.ts`, `local-settings.json.example`): replace `janusServers`, `janusApiSecret`, `janusRoomNamePrefix` and `janusRoomNameIntPrefix` with:
@@ -273,8 +273,8 @@ Design:
 - **The gateway is the source of truth for which streams are live.** Persisting slots in `PersistedState` was the alternative, but it is periodic and can be stale, while the gateway always knows.
 - **Stream settings are stored on the gateway** as an opaque JSON value, the stream's *metadata* (`StreamMetadata` in `media-gateway.ts`): `publisherUserId`, `withVideo`, `withSound`, `isVisibleOnlyToSpecificUsers`, `allowedListenerIDs`, `streamIsVtuberMode`, `isNicoNicoMode`. The gateway stores it without interpreting it.
   - It travels in the publish token, as the `meta` claim: the gateway stores it when the publish request creates or replaces the publisher session (a token without `meta` keeps the stored value). This way the gateway has it from the very first moment the stream exists, with no extra request.
-  - `PUT /v1/admin/streams/{streamKey}/metadata` replaces it. The backend calls it when the allow-list changes, and on every `publisher-connected` event, since the metadata in the token can be older than the stream's settings (the allow-list may change between the grant and the publish request, when the PUT gets a `404` because the stream doesn't exist on the gateway yet).
-- **New admin endpoint** `GET /v1/admin/streams`: `{ instanceId, streams: [{ streamKey, ready, announced, publisher, watchers, metadata }] }`. `ready`: the current publisher is connected and sending media. `announced`: some publisher session of this stream has sent `publisher-connected`. `publisher` (`{ sessionId, userId, connected }`, or `null` while the stream waits for its publisher to reconnect) and `watchers` (same shape) are the gateway's sessions. `metadata` is `null` if it was never set.
+  - `PUT /admin/streams/{streamKey}/metadata` replaces it. The backend calls it when the allow-list changes, and on every `publisher-connected` event, since the metadata in the token can be older than the stream's settings (the allow-list may change between the grant and the publish request, when the PUT gets a `404` because the stream doesn't exist on the gateway yet).
+- **New admin endpoint** `GET /admin/streams`: `{ instanceId, streams: [{ streamKey, ready, announced, publisher, watchers, metadata }] }`. `ready`: the current publisher is connected and sending media. `announced`: some publisher session of this stream has sent `publisher-connected`. `publisher` (`{ sessionId, userId, connected }`, or `null` while the stream waits for its publisher to reconnect) and `watchers` (same shape) are the gateway's sessions. `metadata` is `null` if it was never set.
 - **Backend startup rebuilds the slots.**
   - After restoring the users from the persisted state and before listening (so before accepting socket connections and webhook calls), the backend lists the streams of every gateway (up to 3 attempts per gateway, 3 seconds each) and rebuilds the `StreamSlot`s: `isActive`, `isReady` from `announced` (same meaning as before the restart: the stream started, even if its publisher is reconnecting right now), `publisherSessionId` (the publisher's session if `ready`), `streamId` from the stream key (the slot's counter keeps the larger of the two, so the next stream gets a new key), the settings from the metadata, and listeners from the watcher list.
   - Streams that can't be rebuilt are ended through the admin API: invalid key, area, room or slot that no longer exists, slot already taken, missing or invalid metadata, unknown publisher user, publisher in another room (the persisted state is saved every 5 seconds, so it can be slightly stale), publisher who already has another stream. When several streams claim the same slot, the newest (highest `streamId`) wins.
@@ -290,7 +290,7 @@ Design:
 - **Restarting twice in a row** works the same way: the gateways still have the streams and their metadata, and the grace periods start again.
 
 Steps:
-1. `[completed]` Gateway: metadata blob on publish grant and on update, `GET /v1/admin/streams`, Go tests.
+1. `[completed]` Gateway: metadata blob on publish grant and on update, `GET /admin/streams`, Go tests.
 2. `[completed]` Backend: send metadata, rebuild slots from gateways at startup before accepting connections, grace periods for publishers and watchers that don't come back.
 3. `[completed]` Frontend: keep streams alive across socket reconnects; tear down only on an explicit server-side end.
 4. `[completed]` E2E test (`tests/e2e/backend-restart.spec.ts`, `yarn test:e2e:restart`): restart the backend container mid-stream; the watcher keeps receiving media without interruption, the slot is still shown as live, and stopping the stream afterwards still works. Also: publisher closes their tab while the backend is down, and the slot is freed after the backend comes back.

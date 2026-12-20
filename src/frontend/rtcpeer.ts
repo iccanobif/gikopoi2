@@ -73,7 +73,7 @@ export class RTCPeer
             const offer = await conn.createOffer()
             await conn.setLocalDescription(offer)
 
-            const url = grant.gatewayUrl.replace(/\/$/, "") + "/v1/" + role + "/" + encodeURIComponent(grant.streamKey)
+            const url = grant.gatewayUrl.replace(/\/$/, "") + "/" + role + "/" + encodeURIComponent(grant.streamKey)
             const response = await fetch(url, {
                 method: "POST",
                 headers: {

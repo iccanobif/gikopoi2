@@ -14,7 +14,7 @@ MediaGatewayGrantDto: { gatewayUrl, streamKey, token }   // token: JWT valid for
     -> user-want-to-stream({ streamSlotId, withVideo, withSound, isVisibleOnlyToSpecificUsers,
                              streamIsVtuberMode, isNicoNicoMode, info })
     <- server-ok-to-stream(grant: MediaGatewayGrantDto)
-           client: POST {gatewayUrl}/v1/publish/{streamKey} with the SDP offer
+           client: POST {gatewayUrl}/publish/{streamKey} with the SDP offer
     <- server-not-ok-to-stream(reason: string)
     <- server-update-current-room-streams(StreamSlotDto[])  // isReady becomes true when the gateway
                                                             // tells the backend the publisher is connected
@@ -28,7 +28,7 @@ MediaGatewayGrantDto: { gatewayUrl, streamKey, token }   // token: JWT valid for
 // Watching
     -> user-want-to-take-stream(streamSlotId)
     <- server-ok-to-take-stream(streamSlotId, grant: MediaGatewayGrantDto)
-           client: POST {gatewayUrl}/v1/watch/{streamKey} with a recvonly SDP offer
+           client: POST {gatewayUrl}/watch/{streamKey} with a recvonly SDP offer
     <- server-not-ok-to-take-stream(streamSlotId)
     -> user-want-to-drop-stream(streamSlotId)
 ```

@@ -176,15 +176,15 @@ func New(cfg Config) (*Server, error) {
 	s.settingEngine = se
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/publish/{key}", s.handlePublish)
-	mux.HandleFunc("POST /v1/watch/{key}", s.handleWatch)
-	mux.HandleFunc("DELETE /v1/sessions/{id}", s.handleDeleteSession)
-	mux.HandleFunc("GET /v1/health", s.handleHealth)
-	mux.HandleFunc("DELETE /v1/admin/streams/{key}", s.requireAdmin(s.handleEndStream))
-	mux.HandleFunc("DELETE /v1/admin/streams/{key}/watchers/{userId}", s.requireAdmin(s.handleKickWatcher))
-	mux.HandleFunc("GET /v1/admin/stats", s.requireAdmin(s.handleStats))
-	mux.HandleFunc("GET /v1/admin/streams", s.requireAdmin(s.handleListStreams))
-	mux.HandleFunc("PUT /v1/admin/streams/{key}/metadata", s.requireAdmin(s.handlePutMetadata))
+	mux.HandleFunc("POST /publish/{key}", s.handlePublish)
+	mux.HandleFunc("POST /watch/{key}", s.handleWatch)
+	mux.HandleFunc("DELETE /sessions/{id}", s.handleDeleteSession)
+	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("DELETE /admin/streams/{key}", s.requireAdmin(s.handleEndStream))
+	mux.HandleFunc("DELETE /admin/streams/{key}/watchers/{userId}", s.requireAdmin(s.handleKickWatcher))
+	mux.HandleFunc("GET /admin/stats", s.requireAdmin(s.handleStats))
+	mux.HandleFunc("GET /admin/streams", s.requireAdmin(s.handleListStreams))
+	mux.HandleFunc("PUT /admin/streams/{key}/metadata", s.requireAdmin(s.handlePutMetadata))
 	s.handler = s.cors(mux)
 
 	go s.statsLoop()
@@ -290,7 +290,7 @@ func readSDP(w http.ResponseWriter, r *http.Request) (string, error) {
 }
 
 func writeAnswer(w http.ResponseWriter, sessionID, answer string) {
-	// Relative to /v1/publish/{key} and /v1/watch/{key}, so that it keeps working
+	// Relative to /publish/{key} and /watch/{key}, so that it keeps working
 	// when the gateway is served under a path prefix by a reverse proxy.
 	w.Header().Set("Location", "../sessions/"+sessionID)
 	w.Header().Set("Content-Type", "application/sdp")
@@ -962,7 +962,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Stats is the response of GET /v1/admin/stats.
+// Stats is the response of GET /admin/stats.
 type Stats struct {
 	InstanceID   string        `json:"instanceId"`
 	StreamCount  int           `json:"streamCount"`
@@ -1022,7 +1022,7 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.collectStats())
 }
 
-// StreamList is the response of GET /v1/admin/streams: what a restarted backend needs
+// StreamList is the response of GET /admin/streams: what a restarted backend needs
 // to rebuild its stream slots.
 type StreamList struct {
 	InstanceID string       `json:"instanceId"`

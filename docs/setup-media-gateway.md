@@ -36,7 +36,7 @@ The backend lists the gateways in `local-settings.json`:
 
 - `publicUrl` is what browsers use. It must be HTTPS in production (the site is HTTPS, and
   browsers block mixed content).
-- `adminUrl` is what the backend uses for `/v1/admin/*` and `/v1/health`. Ideally a private
+- `adminUrl` is what the backend uses for `/admin/*` and `/health`. Ideally a private
   address, so that the admin API is not exposed to the internet.
 
 New streams are assigned to the least used gateway. A gateway that fails two health checks
@@ -94,25 +94,32 @@ docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
 3. Terminate TLS with a reverse proxy in front of the HTTP port. The media port bypasses it.
    For example with nginx and certbot:
 
+   The gateway serves its API from the root (`/publish/...`, `/watch/...`, `/sessions/...`,
+   `/health`, `/admin/...`), so it can be mounted under any path prefix. For example under
+   `/poipoi-media-gateway/` (the trailing slash in `proxy_pass` strips the prefix):
+
    ```
    server {
        listen 443 ssl;
        server_name <GATEWAY DOMAIN NAME>;
 
-       location /v1/ {
-           proxy_pass http://127.0.0.1:8080;
+       location /poipoi-media-gateway/ {
+           proxy_pass http://127.0.0.1:8080/;
        }
        # Not needed if the backend reaches the gateway on a private address
-       location /v1/admin/ {
+       location /poipoi-media-gateway/admin/ {
            allow <BACKEND IP ADDRESS>;
            deny all;
-           proxy_pass http://127.0.0.1:8080;
+           proxy_pass http://127.0.0.1:8080/admin/;
        }
 
        ssl_certificate ...;
        ssl_certificate_key ...;
    }
    ```
+
+   `publicUrl` (and `adminUrl`, when the backend goes through nginx) is then
+   `https://<GATEWAY DOMAIN NAME>/poipoi-media-gateway`.
 
    ```sh
    apt install nginx

@@ -21,7 +21,7 @@ type TokenClaims struct {
 	Stream string `json:"stream"`
 	Role   string `json:"role"`
 	// Meta (publish tokens only, optional) is the stream's metadata: an opaque JSON
-	// value the gateway stores and returns in GET /v1/admin/streams, so that a
+	// value the gateway stores and returns in GET /admin/streams, so that a
 	// restarted backend can rebuild its state.
 	Meta json.RawMessage `json:"meta,omitempty"`
 	// IssuedAtMs is when the backend issued the token, in milliseconds on the backend's
