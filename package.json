@@ -20,6 +20,7 @@
     "deploy-prod": "git push origin master:CI-PROD",
     "deploy-test": "git push origin HEAD:CI-TEST -f",
     "optimize-svgs": "node optimize-svgs.js",
+    "build-gateway": "cd src/gateway && cross-env GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags=\"-s -w\" -o ../../build/media-gateway ./cmd/media-gateway",
     "build-docker": "docker build -t gikopoipoi .",
     "run-docker": "docker run -ti -p 8085:8085 gikopoipoi",
     "tsw": "vue-tsc --watch"
