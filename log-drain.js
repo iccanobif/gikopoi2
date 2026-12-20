@@ -1,13 +1,12 @@
 // files will be written to the current directory
 
-const express = require("express")
+import express from "express"
+import { Server } from "http"
+import { promises as fs } from "fs"
+import jszip from "jszip"
 
 const app = express()
-const http = require('http').Server(app);
-const fs = require("fs").promises
-
-const jszip = require("jszip");
-const { emitWarning } = require("process");
+const http = Server(app)
 
 const port = 8087
 
