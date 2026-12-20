@@ -1,25 +1,31 @@
 // Command media-gateway runs the gikopoi media gateway. It's configured with
-// environment variables, see docs/setup-media-gateway.md.
+// environment variables, optionally read from a .env file, see
+// docs/setup-media-gateway.md.
 package main
 
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/iccanobif/gikopoi2/gateway"
+	"github.com/joho/godotenv"
 )
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
+
+	loadEnvFile(logger)
 
 	cfg := gateway.Config{
 		UDPPort:        envInt(logger, "MEDIA_GATEWAY_UDP_PORT", 10000),
@@ -65,6 +71,28 @@ func main() {
 	defer cancel()
 	_ = httpServer.Shutdown(shutdownCtx)
 	_ = server.Close()
+}
+
+// loadEnvFile reads .env from the working directory, or else from next to the
+// executable, so that the gateway can be started directly (e.g. by pm2).
+// Variables already set in the environment take precedence over the file.
+func loadEnvFile(logger *slog.Logger) {
+	candidates := []string{".env"}
+	if executable, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(executable), ".env"))
+	}
+	for _, path := range candidates {
+		err := godotenv.Load(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			logger.Error("can't read the .env file", "file", path, "error", err)
+			os.Exit(1)
+		}
+		logger.Info("loaded environment variables", "file", path)
+		return
+	}
 }
 
 func envInt(logger *slog.Logger, name string, defaultValue int) int {

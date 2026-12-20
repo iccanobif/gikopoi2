@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
+	github.com/joho/godotenv v1.5.1
 	github.com/pion/ice/v4 v4.4.10
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/rtcp v1.2.21
