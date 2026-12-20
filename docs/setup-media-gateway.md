@@ -22,7 +22,7 @@ The gateway is configured with environment variables:
 The variables can also be put in a `.env` file (read with
 [godotenv](https://github.com/joho/godotenv)). The gateway reads `.env` in the working
 directory, otherwise `.env` next to the executable. Variables already set in the environment
-take precedence over the file.
+take precedence over the file. `src/gateway/.env.example` is a template to start from.
 
 The backend lists the gateways in `local-settings.json`:
 
