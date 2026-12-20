@@ -590,8 +590,8 @@ func TestWatcherDelete(t *testing.T) {
 	if stats := env.stats(); stats.StreamCount != 1 || stats.WatcherCount != 0 {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
-	if status := deleteSession(t, watcher.sessionURL); status != http.StatusNotFound {
-		t.Fatalf("second delete: status %d, want 404", status)
+	if status := deleteSession(t, watcher.sessionURL); status != http.StatusNoContent {
+		t.Fatalf("second delete: status %d, want 204", status)
 	}
 }
 

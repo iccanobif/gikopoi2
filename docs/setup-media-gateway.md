@@ -65,7 +65,7 @@ docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
    ```sh
    docker build -t gikopoi-media-gateway src/gateway/
    docker run -d --restart unless-stopped --name media-gateway \
-       -p 127.0.0.1:8080:8080 -p 10000:10000/udp \
+       -p 127.0.0.1:8090:8080 -p 10000:10000/udp \
        -e MEDIA_GATEWAY_PUBLIC_IP=<SERVER IP ADDRESS> \
        -e MEDIA_GATEWAY_SECRET=<SECRET> \
        -e MEDIA_GATEWAY_ADMIN_SECRET=<ADMIN SECRET> \
@@ -92,13 +92,13 @@ docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
        server_name <GATEWAY DOMAIN NAME>;
 
        location /poipoi-media-gateway/ {
-           proxy_pass http://127.0.0.1:8080/;
+           proxy_pass http://127.0.0.1:8085/;
        }
        # Not needed if the backend reaches the gateway on a private address
        location /poipoi-media-gateway/admin/ {
            allow <BACKEND IP ADDRESS>;
            deny all;
-           proxy_pass http://127.0.0.1:8080/admin/;
+           proxy_pass http://127.0.0.1:8085/admin/;
        }
 
        ssl_certificate ...;

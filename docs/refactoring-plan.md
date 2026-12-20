@@ -149,7 +149,7 @@ All endpoints are served over HTTPS (browsers block mixed content and media capt
 |---|---|---|
 | `POST /publish/{streamKey}` | SDP offer (`application/sdp`), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: ../sessions/{sessionId}` |
 | `POST /watch/{streamKey}` | SDP offer (recvonly), `Authorization: Bearer <token>` | `201`, SDP answer, `Location: ../sessions/{sessionId}`; `409` if the publisher is not connected yet |
-| `DELETE /sessions/{sessionId}` | – | `204`, `404` for unknown sessions |
+| `DELETE /sessions/{sessionId}` | – | `204`, also for unknown sessions (e.g. already closed because the backend ended the stream) |
 
 The `Location` header is relative to the request URL (it resolves to `/sessions/{sessionId}`), so that it keeps working when a reverse proxy serves the gateway under a path prefix.
 

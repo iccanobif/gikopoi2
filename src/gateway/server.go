@@ -825,7 +825,10 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	sess := s.sessions[id]
 	s.mu.Unlock()
 	if sess == nil {
-		httpError(w, http.StatusNotFound, "no such session")
+		// Already gone, e.g. the backend ended the stream before the client's DELETE
+		// arrived (which is what normally happens when a streamer stops). Session IDs
+		// are random, so answering 204 doesn't reveal anything.
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if sess.role == rolePublish {
