@@ -237,7 +237,7 @@
         bar_giko: "Gikobaren",
         bar_giko2: "Gikobarens källare",
         bar_giko_square: "Fontäntorget",
-        koban: "Polisstation",
+        koban: "Polisstationen",
         densha: "Pendeltåget",
         monachat: "Monachat",
         konbini: "Närbutiken",
@@ -251,7 +251,7 @@
         yojouhan: "Lyan",
         meganeya: "Optikern",
         yane: "Stugans tak",
-        matsuri: "Matsuri",
+        matsuri: "Festivalen",
     },
     area:
     {
