@@ -19,11 +19,6 @@ The gateway is configured with environment variables:
 | `MEDIA_GATEWAY_WEBHOOK_URL` | none | Backend webhook, e.g. `https://gikopoipoi.net/api/media-gateway/events`. |
 | `MEDIA_GATEWAY_ALLOWED_ORIGINS` | `*` | Comma separated list of origins allowed by CORS, e.g. `https://gikopoipoi.net,https://www.gikopoipoi.net`. |
 
-The variables can also be put in a `.env` file (read with
-[godotenv](https://github.com/joho/godotenv)). The gateway reads `.env` in the working
-directory, otherwise `.env` next to the executable. Variables already set in the environment
-take precedence over the file. `src/gateway/.env.example` is a template to start from.
-
 The backend lists the gateways in `local-settings.json`:
 
 ```json
@@ -82,15 +77,8 @@ docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
    Using `--network host` instead of `-p` avoids Docker's userland UDP proxying overhead.
 
    Without Docker: `npm run build-gateway` builds a Linux binary in `build/media-gateway`.
-   Copy it to the server, put a `.env` file next to it (`chmod 600`, it holds the secrets),
-   and run it, for example with pm2:
-
-   ```sh
-   pm2 start /opt/media-gateway/media-gateway --interpreter none --kill-timeout 6000
-   pm2 save
-   ```
-
-   After changing `.env`, `pm2 restart media-gateway` is enough: the file is read at startup.
+   Run it with the environment variables above set by whatever starts it (e.g. systemd's
+   `EnvironmentFile`).
 3. Terminate TLS with a reverse proxy in front of the HTTP port. The media port bypasses it.
    For example with nginx and certbot:
 
