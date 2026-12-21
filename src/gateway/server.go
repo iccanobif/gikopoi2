@@ -182,12 +182,11 @@ func New(cfg Config) (*Server, error) {
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("DELETE /admin/streams/{key}", s.requireAdmin(s.handleEndStream))
 	mux.HandleFunc("DELETE /admin/streams/{key}/watchers/{userId}", s.requireAdmin(s.handleKickWatcher))
-	mux.HandleFunc("GET /admin/stats", s.requireAdmin(s.handleStats))
 	mux.HandleFunc("GET /admin/streams", s.requireAdmin(s.handleListStreams))
 	mux.HandleFunc("PUT /admin/streams/{key}/metadata", s.requireAdmin(s.handlePutMetadata))
 	s.handler = s.cors(mux)
 
-	go s.statsLoop()
+	go s.maintenanceLoop()
 
 	s.log.Info("media gateway started", "instanceId", s.instanceID, "udpPort", cfg.UDPPort,
 		"tcpPort", cfg.TCPPort, "publicIPs", cfg.PublicIPs)
@@ -965,64 +964,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Stats is the response of GET /admin/stats.
-type Stats struct {
-	InstanceID   string        `json:"instanceId"`
-	StreamCount  int           `json:"streamCount"`
-	WatcherCount int           `json:"watcherCount"`
-	BitrateIn    uint64        `json:"bitrateIn"`  // bits per second received from publishers
-	BitrateOut   uint64        `json:"bitrateOut"` // estimate: bitrate of each stream times its watchers
-	Streams      []StreamStats `json:"streams"`
-}
-
-type StreamStats struct {
-	StreamKey string         `json:"streamKey"`
-	Publisher *SessionStats  `json:"publisher"`
-	Ready     bool           `json:"ready"`
-	Watchers  []SessionStats `json:"watchers"`
-	Tracks    []TrackStats   `json:"tracks"`
-}
-
-type SessionStats struct {
+type SessionInfo struct {
 	SessionID string `json:"sessionId"`
 	UserID    string `json:"userId"`
 	Connected bool   `json:"connected"`
-}
-
-type TrackStats struct {
-	Kind    string `json:"kind"`
-	Codec   string `json:"codec"`
-	Bitrate uint64 `json:"bitrate"`
-}
-
-func (s *Server) collectStats() Stats {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	stats := Stats{InstanceID: s.instanceID, StreamCount: len(s.streams), Streams: []StreamStats{}}
-	for key, st := range s.streams {
-		ss := StreamStats{StreamKey: key, Ready: st.ready, Watchers: []SessionStats{}, Tracks: []TrackStats{}}
-		if publisher := st.publisher.Load(); publisher != nil {
-			ss.Publisher = &SessionStats{SessionID: publisher.id, UserID: publisher.userID, Connected: publisher.connected}
-		}
-		for _, watcher := range st.watchers {
-			ss.Watchers = append(ss.Watchers, SessionStats{SessionID: watcher.id, UserID: watcher.userID, Connected: watcher.connected})
-		}
-		var streamBitrate uint64
-		for kind, track := range st.tracks {
-			bitrate := track.bitrate.Load()
-			streamBitrate += bitrate
-			ss.Tracks = append(ss.Tracks, TrackStats{Kind: kind.String(), Codec: track.codec.MimeType, Bitrate: bitrate})
-		}
-		stats.WatcherCount += len(st.watchers)
-		stats.BitrateIn += streamBitrate
-		stats.BitrateOut += streamBitrate * uint64(len(st.watchers))
-		stats.Streams = append(stats.Streams, ss)
-	}
-	return stats
-}
-
-func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.collectStats())
 }
 
 // StreamList is the response of GET /admin/streams: what a restarted backend needs
@@ -1041,10 +986,17 @@ type StreamInfo struct {
 	Announced bool `json:"announced"`
 	// Publisher is the current publisher session (it may still be connecting), or
 	// null if the publisher went away and the stream is waiting for it to reconnect.
-	Publisher *SessionStats  `json:"publisher"`
-	Watchers  []SessionStats `json:"watchers"`
+	Publisher *SessionInfo  `json:"publisher"`
+	Watchers  []SessionInfo `json:"watchers"`
+	Tracks    []TrackInfo   `json:"tracks"`
 	// Metadata is the backend's opaque JSON value, or null if it never sent one.
 	Metadata json.RawMessage `json:"metadata"`
+}
+
+type TrackInfo struct {
+	Kind    string `json:"kind"`
+	Codec   string `json:"codec"`
+	Bitrate uint64 `json:"bitrate"` // bits per second received from the publisher
 }
 
 func (s *Server) listStreams() StreamList {
@@ -1052,12 +1004,15 @@ func (s *Server) listStreams() StreamList {
 	defer s.mu.Unlock()
 	list := StreamList{InstanceID: s.instanceID, Streams: []StreamInfo{}}
 	for key, st := range s.streams {
-		info := StreamInfo{StreamKey: key, Ready: st.ready, Announced: st.announced, Watchers: []SessionStats{}}
+		info := StreamInfo{StreamKey: key, Ready: st.ready, Announced: st.announced, Watchers: []SessionInfo{}, Tracks: []TrackInfo{}}
 		if publisher := st.publisher.Load(); publisher != nil {
-			info.Publisher = &SessionStats{SessionID: publisher.id, UserID: publisher.userID, Connected: publisher.connected}
+			info.Publisher = &SessionInfo{SessionID: publisher.id, UserID: publisher.userID, Connected: publisher.connected}
 		}
 		for _, watcher := range st.watchers {
-			info.Watchers = append(info.Watchers, SessionStats{SessionID: watcher.id, UserID: watcher.userID, Connected: watcher.connected})
+			info.Watchers = append(info.Watchers, SessionInfo{SessionID: watcher.id, UserID: watcher.userID, Connected: watcher.connected})
+		}
+		for kind, track := range st.tracks {
+			info.Tracks = append(info.Tracks, TrackInfo{Kind: kind.String(), Codec: track.codec.MimeType, Bitrate: track.bitrate.Load()})
 		}
 		if hasMetadata(st.metadata) {
 			info.Metadata = st.metadata
@@ -1106,7 +1061,9 @@ func (s *Server) handlePutMetadata(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) statsLoop() {
+// maintenanceLoop prunes expired watch token revocations and, since it runs once a
+// second, measures each track's bitrate (shown by GET /admin/streams).
+func (s *Server) maintenanceLoop() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {

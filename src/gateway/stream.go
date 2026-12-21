@@ -92,7 +92,7 @@ type forwardTrack struct {
 	lastTS    uint32
 	started   bool
 
-	// updated by the stats loop
+	// updated by the maintenance loop
 	lastTotalBits uint64
 	bitrate       atomic.Uint64
 }

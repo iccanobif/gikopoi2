@@ -151,8 +151,16 @@ func (env *testEnv) admin(method, path string) int {
 	return resp.StatusCode
 }
 
-func (env *testEnv) stats() Stats {
-	return env.gateway.collectStats()
+func (env *testEnv) streams() []StreamInfo {
+	return env.gateway.listStreams().Streams
+}
+
+func watcherCount(streams []StreamInfo) int {
+	n := 0
+	for _, info := range streams {
+		n += len(info.Watchers)
+	}
+	return n
 }
 
 func newClientAPI(t *testing.T) *webrtc.API {
@@ -416,9 +424,26 @@ func TestWatchersReceiveMedia(t *testing.T) {
 	watcher1.waitReceiving(t, 20)
 	watcher2.waitReceiving(t, 20)
 
-	stats := env.stats()
-	if stats.StreamCount != 1 || stats.WatcherCount != 2 {
-		t.Fatalf("unexpected stats: %+v", stats)
+	streams := env.streams()
+	if len(streams) != 1 || watcherCount(streams) != 2 {
+		t.Fatalf("unexpected streams: %+v", streams)
+	}
+
+	// The bitrates are measured once a second.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		tracks := env.streams()[0].Tracks
+		measured := len(tracks) == 2
+		for _, track := range tracks {
+			measured = measured && track.Bitrate > 0
+		}
+		if measured {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no bitrate measured for both tracks: %+v", tracks)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -463,8 +488,8 @@ func TestKickWatcher(t *testing.T) {
 	if watcher1.state.isDown() {
 		t.Fatal("the other watcher was disconnected")
 	}
-	if stats := env.stats(); stats.WatcherCount != 1 || stats.Streams[0].Watchers[0].UserID != "watcher1" {
-		t.Fatalf("unexpected stats: %+v", stats)
+	if streams := env.streams(); watcherCount(streams) != 1 || streams[0].Watchers[0].UserID != "watcher1" {
+		t.Fatalf("unexpected streams: %+v", streams)
 	}
 }
 
@@ -547,8 +572,8 @@ func TestEndStream(t *testing.T) {
 	if n := env.events.count(EventPublisherDisconnected); n != 0 {
 		t.Fatalf("got %d publisher-disconnected events", n)
 	}
-	if stats := env.stats(); stats.StreamCount != 1 {
-		t.Fatalf("unexpected stats: %+v", stats)
+	if streams := env.streams(); len(streams) != 1 {
+		t.Fatalf("unexpected streams: %+v", streams)
 	}
 
 	_, offer := env.newWatcherOffer()
@@ -569,8 +594,8 @@ func TestPublisherDeleteEndsStream(t *testing.T) {
 		t.Fatalf("delete: status %d", status)
 	}
 	waitFor(t, "watcher to go down", 10*time.Second, watcher.state.isDown)
-	if stats := env.stats(); stats.StreamCount != 0 {
-		t.Fatalf("unexpected stats: %+v", stats)
+	if streams := env.streams(); len(streams) != 0 {
+		t.Fatalf("unexpected streams: %+v", streams)
 	}
 	if n := env.events.count(EventPublisherDisconnected); n != 0 {
 		t.Fatalf("got %d publisher-disconnected events", n)
@@ -587,8 +612,8 @@ func TestWatcherDelete(t *testing.T) {
 	if status := deleteSession(t, watcher.sessionURL); status != http.StatusNoContent {
 		t.Fatalf("delete: status %d", status)
 	}
-	if stats := env.stats(); stats.StreamCount != 1 || stats.WatcherCount != 0 {
-		t.Fatalf("unexpected stats: %+v", stats)
+	if streams := env.streams(); len(streams) != 1 || watcherCount(streams) != 0 {
+		t.Fatalf("unexpected streams: %+v", streams)
 	}
 	if status := deleteSession(t, watcher.sessionURL); status != http.StatusNoContent {
 		t.Fatalf("second delete: status %d, want 204", status)
@@ -677,7 +702,7 @@ func TestTokenRejection(t *testing.T) {
 
 	t.Run("admin API", func(t *testing.T) {
 		for _, auth := range []string{"", "Bearer wrong", "Bearer " + testTokenSecret} {
-			req, _ := http.NewRequest(http.MethodGet, env.http.URL+"/admin/stats", nil)
+			req, _ := http.NewRequest(http.MethodGet, env.http.URL+"/admin/streams", nil)
 			if auth != "" {
 				req.Header.Set("Authorization", auth)
 			}
@@ -690,7 +715,7 @@ func TestTokenRejection(t *testing.T) {
 				t.Fatalf("auth %q: status %d, want 401", auth, resp.StatusCode)
 			}
 		}
-		if status := env.admin(http.MethodGet, "/admin/stats"); status != http.StatusOK {
+		if status := env.admin(http.MethodGet, "/admin/streams"); status != http.StatusOK {
 			t.Fatalf("valid admin secret: status %d", status)
 		}
 	})
