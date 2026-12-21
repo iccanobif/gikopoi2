@@ -122,7 +122,7 @@ export function issueToken(userId: string, streamKey: string, role: MediaGateway
 export function createGrant(gateway: MediaGatewaySettings, userId: string, streamKey: string, role: MediaGatewayRole, meta: StreamMetadata | null = null): MediaGatewayGrantDto
 {
     return {
-        gatewayUrl: gateway.publicUrl,
+        gatewayUrl: gateway.url,
         streamKey,
         token: issueToken(userId, streamKey, role, meta),
     }
@@ -169,7 +169,7 @@ async function adminRequest(gateway: MediaGatewaySettings, method: string, path:
     const headers: Record<string, string> = { "Authorization": "Bearer " + settings.mediaGatewayAdminSecret }
     if (options.body !== undefined)
         headers["Content-Type"] = "application/json"
-    const response = await fetch(gateway.adminUrl.replace(/\/$/, "") + path, {
+    const response = await fetch(gateway.url.replace(/\/$/, "") + path, {
         method,
         headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),

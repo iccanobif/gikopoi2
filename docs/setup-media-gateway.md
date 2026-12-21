@@ -23,32 +23,33 @@ The backend lists the gateways in `local-settings.json`:
 
 ```json
 "mediaGateways": [
-    { "id": "media1", "publicUrl": "https://media1.example.com", "adminUrl": "http://10.0.0.5:8080" }
+    { "id": "media1", "url": "https://media1.example.com/poipoi-media-gateway" }
 ],
 "mediaGatewaySecret": "<SECRET>",
 "mediaGatewayAdminSecret": "<ADMIN SECRET>"
 ```
 
-- `publicUrl` is what browsers use. It must be HTTPS in production (the site is HTTPS, and
-  browsers block mixed content).
-- `adminUrl` is what the backend uses for `/admin/*` and `/health`. Ideally a private
-  address, so that the admin API is not exposed to the internet.
+- `url` is the gateway's base URL, used by both browsers (to publish and watch) and the
+  backend (for `/admin/*` and `/health`). It must be HTTPS in production (the site is HTTPS,
+  and browsers block mixed content). The backend appends the endpoint path itself, so don't
+  put `/admin` or any other path suffix on it. The admin API is therefore reachable on the
+  same public URL, protected by `mediaGatewayAdminSecret`.
 
 New streams are assigned to the least used gateway. A gateway that fails two health checks
 in a row (or restarts) gets its streams cleared and doesn't receive new ones until it's back.
 
 ## Local development
 
-`docker compose up` (which includes `docker-compose.gateway.yml`) builds and runs the gateway
-next to the backend and the frontend. Set `MEDIA_GATEWAY_PUBLIC_IP` in `.env` to the LAN IP
-of the machine (not 127.0.0.1: browsers don't send media to loopback). Use the
-`mediaGateways` entry from `local-settings.json.example`: the browser reaches the gateway at
-`http://localhost:8090`, the backend at `http://media-gateway:8080`.
+Run the backend and the frontend directly on the host (`yarn dev-backend` and
+`yarn dev-frontend`), and run only the gateway in Docker with
+`docker compose -f docker-compose.gateway.yml up`. Both the browser and the host backend
+then reach the gateway at `http://localhost:8090`, which is the single `url` in
+`local-settings.json.example`. Set `MEDIA_GATEWAY_PUBLIC_IP` in `.env` to the LAN IP of the
+machine (not 127.0.0.1: browsers don't send media to loopback), and
+`MEDIA_GATEWAY_WEBHOOK_URL=http://host.docker.internal:8085/api/media-gateway/events`.
 
-When running the backend and the frontend directly on the host, run only the gateway with
-`docker compose -f docker-compose.gateway.yml up`, set
-`MEDIA_GATEWAY_WEBHOOK_URL=http://host.docker.internal:8085/api/media-gateway/events` in `.env`,
-and use `"adminUrl": "http://localhost:8090"` in `local-settings.json`.
+(The full `docker compose up` runs the backend in a container, where `localhost:8090` would
+point at the container itself, so use the host setup above for stream development.)
 
 The Go tests run in Docker too, no need to install Go:
 
@@ -106,7 +107,7 @@ docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
    }
    ```
 
-   `publicUrl` (and `adminUrl`, when the backend goes through nginx) is then
+   `url` in `local-settings.json` is then
    `https://<GATEWAY DOMAIN NAME>/poipoi-media-gateway`.
 
    ```sh

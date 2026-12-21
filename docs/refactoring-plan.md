@@ -194,7 +194,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 
 ### Backend changes (`src/backend`)
 - **Settings** (`settings.ts`, `local-settings.json.example`): replace `janusServers`, `janusApiSecret`, `janusRoomNamePrefix` and `janusRoomNameIntPrefix` with:
-  - `mediaGateways: { id, publicUrl, adminUrl }[]` (if empty, rooms have no stream slots, like with an empty `janusServers` before)
+  - `mediaGateways: { id, url }[]` (if empty, rooms have no stream slots, like with an empty `janusServers` before)
   - `mediaGatewaySecret` (token signing)
   - `mediaGatewayAdminSecret`
 - **New module** `media-gateway.ts`, the only code that talks to gateways:

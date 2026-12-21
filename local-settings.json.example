@@ -2,7 +2,7 @@
     "enableSSL": false,
     "persistorUrl": "",
     "persistorSecret": "",
-    "mediaGateways": [{ "id": "local", "publicUrl": "http://localhost:8090", "adminUrl": "http://media-gateway:8080" }],
+    "mediaGateways": [{ "id": "local", "url": "http://localhost:8090" }],
     "mediaGatewaySecret": "localsecret",
     "mediaGatewayAdminSecret": "localadminsecret",
     "isBehindProxy": true,

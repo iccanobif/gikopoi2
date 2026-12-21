@@ -4,8 +4,7 @@ import log from "loglevel"
 export interface MediaGatewaySettings
 {
     id: string
-    publicUrl: string // reached by browsers, e.g. https://media1.example.com
-    adminUrl: string // reached by the backend, e.g. http://10.0.0.5:8080
+    url: string // base URL of the gateway, reached by both browsers and the backend, e.g. https://media1.example.com
 }
 
 interface PoiPoiSettings
