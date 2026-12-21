@@ -254,6 +254,10 @@ io.on("connection", function (socket)
             if (!user)
             {
                 log.info(getRealIpWebSocket(socket), "tried to connect to websocket but failed authentication", socket.id)
+                // Tell the client and close the socket, otherwise it would keep sending events
+                // that all the handlers below would process with an undefined user.
+                socket.emit("server-cant-log-you-in")
+                socket.disconnect(true)
                 return
             }
             user.socketId = socket.id;
@@ -1732,8 +1736,11 @@ app.post("/api/login", async (req, res) =>
     {
         const sendResponse = (response: LoginResponseDto) =>
         {
-            if (!response.isLoginSuccessful)
-                res.statusCode = 500
+            // These are expected rejections, not server errors, so don't use 5xx codes
+            if (response.error == "ip_restricted")
+                res.statusCode = 403
+            else if (!response.isLoginSuccessful)
+                res.statusCode = 400
             res.json(response)
         }
 
@@ -1811,6 +1818,8 @@ app.post("/api/login", async (req, res) =>
     }
     catch (e)
     {
+        logException(e, null)
+        res.statusCode = 500
         res.end(stringifyException(e))
     }
 })

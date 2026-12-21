@@ -794,6 +794,11 @@ const vueApp = createApp(defineComponent({
                 const { userId, x, y, direction, lastMovement, isInstant, shouldSpinwalk } = dto
 
                 const user = this.roomSession.getUser(userId)
+                if (!user)
+                {
+                    console.error("Received server-move for non-existing user", userId)
+                    return
+                }
 
                 user.isInactive = false
 
@@ -818,6 +823,11 @@ const vueApp = createApp(defineComponent({
             this.roomSession.socket.on("server-bubble-position", (userId: string, position: Direction) =>
             {
                 const user = this.roomSession.getUser(userId);
+                if (!user)
+                {
+                    console.error("Received server-bubble-position for non-existing user", userId)
+                    return
+                }
 
                 user.isInactive = false
                 user.bubblePosition = position;
@@ -2572,6 +2582,8 @@ const vueApp = createApp(defineComponent({
                     && newStream.userId != this.myUserID)
                 {
                     const streamUser = this.roomSession.getUser(newStream.userId)
+                    // Don't throw here, or the rest of this function (which updates the stream slots) wouldn't run
+                    if (!streamUser) continue
                     const message = this.$t("msg.stream_start_notification", {userName: streamUser.name})
 
                     const notification = await this.displayNotification(message, this.getAvatarSpriteForUser(newStream.userId), newStream.userId)
