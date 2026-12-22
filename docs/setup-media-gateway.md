@@ -12,12 +12,31 @@ The gateway is configured with environment variables:
 |---|---|---|
 | `MEDIA_GATEWAY_SECRET` | (required) | Signs the publish/watch tokens. Same value as `mediaGatewaySecret` in the backend's `local-settings.json`. |
 | `MEDIA_GATEWAY_ADMIN_SECRET` | (required) | Authenticates the admin API (backend → gateway) and the webhook (gateway → backend). Same value as `mediaGatewayAdminSecret`. |
-| `MEDIA_GATEWAY_PUBLIC_IP` | none | IP address advertised to browsers in the ICE candidate (the server's public IP; in local Docker development, the LAN IP of the machine). Comma separated if more than one. Needed whenever the gateway runs behind NAT or in Docker. |
+| `MEDIA_GATEWAY_PUBLIC_IP` | discovered with STUN | Address advertised to browsers as the one to send media to (see "Public IP" below). An IPv4 address or a domain name, comma separated if more than one. A domain is resolved once at startup and must point directly to the server, not to a proxy or CDN. In local Docker development, set it to the LAN IP of the machine. |
+| `MEDIA_GATEWAY_STUN_SERVER` | `stun.l.google.com:19302` | STUN server asked for the public IP when `MEDIA_GATEWAY_PUBLIC_IP` is not set. `none` disables the discovery: the gateway then advertises its local addresses. |
 | `MEDIA_GATEWAY_UDP_PORT` | `10000` | The single UDP port all media goes through. |
 | `MEDIA_GATEWAY_TCP_PORT` | `0` (disabled) | Optional ICE-TCP port, for networks that block UDP. |
 | `MEDIA_GATEWAY_HTTP_ADDR` | `:8080` | Address of the HTTP API (public and admin endpoints). |
 | `MEDIA_GATEWAY_WEBHOOK_URL` | none | Backend webhook, e.g. `https://gikopoipoi.net/api/media-gateway/events`. |
 | `MEDIA_GATEWAY_ALLOWED_ORIGINS` | `*` | Comma separated list of origins allowed by CORS, e.g. `https://gikopoipoi.net,https://www.gikopoipoi.net`. |
+
+### Public IP
+
+Browsers send their media to the address the gateway puts in its SDP answer (its only ICE
+candidate). The gateway runs ICE-lite, so it never discovers its own address: by default
+it would advertise the addresses of its network interfaces, which in Docker or behind NAT
+are private addresses that browsers can't reach. The public IP replaces them. It's used
+only for media: the HTTP API is reached through the URL in the backend's settings.
+
+At startup the gateway picks the address like this:
+1. If `MEDIA_GATEWAY_PUBLIC_IP` is set, it uses those addresses, resolving domain names.
+   If a name doesn't resolve, the gateway refuses to start.
+2. Otherwise it asks `MEDIA_GATEWAY_STUN_SERVER` which IP its packets come from.
+3. If that fails or is disabled, it advertises its local addresses, which works only if
+   the server's network interface has the public IP (for example with `--network host`
+   on a typical VPS).
+
+Addresses are determined only at startup: if the server's IP changes, restart the gateway.
 
 The backend lists the gateways in `local-settings.json`:
 
@@ -67,7 +86,7 @@ docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
    docker build -t gikopoi-media-gateway src/gateway/
    docker run -d --restart unless-stopped --name media-gateway \
        -p 127.0.0.1:8090:8080 -p 10000:10000/udp \
-       -e MEDIA_GATEWAY_PUBLIC_IP=<SERVER IP ADDRESS> \
+       -e MEDIA_GATEWAY_PUBLIC_IP=<SERVER IP ADDRESS OR DOMAIN NAME> \
        -e MEDIA_GATEWAY_SECRET=<SECRET> \
        -e MEDIA_GATEWAY_ADMIN_SECRET=<ADMIN SECRET> \
        -e MEDIA_GATEWAY_WEBHOOK_URL=https://<SITE DOMAIN>/api/media-gateway/events \

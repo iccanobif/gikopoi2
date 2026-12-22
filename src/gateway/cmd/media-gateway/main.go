@@ -21,10 +21,26 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
+	// MEDIA_GATEWAY_PUBLIC_IP can contain IPs or domain names. If it's not set, the
+	// public IP is asked to a STUN server (MEDIA_GATEWAY_STUN_SERVER, "none" to disable).
+	stunServer := gateway.DefaultSTUNServer
+	if value, ok := os.LookupEnv("MEDIA_GATEWAY_STUN_SERVER"); ok {
+		stunServer = strings.TrimSpace(value)
+		if strings.EqualFold(stunServer, "none") {
+			stunServer = ""
+		}
+	}
+	publicIPs, err := gateway.ResolvePublicIPs(context.Background(),
+		envList("MEDIA_GATEWAY_PUBLIC_IP"), stunServer, logger)
+	if err != nil {
+		logger.Error("can't determine the public IP", "error", err)
+		os.Exit(1)
+	}
+
 	cfg := gateway.Config{
 		UDPPort:        envInt(logger, "MEDIA_GATEWAY_UDP_PORT", 10000),
 		TCPPort:        envInt(logger, "MEDIA_GATEWAY_TCP_PORT", 0),
-		PublicIPs:      envList("MEDIA_GATEWAY_PUBLIC_IP"),
+		PublicIPs:      publicIPs,
 		TokenSecret:    os.Getenv("MEDIA_GATEWAY_SECRET"),
 		AdminSecret:    os.Getenv("MEDIA_GATEWAY_ADMIN_SECRET"),
 		WebhookURL:     os.Getenv("MEDIA_GATEWAY_WEBHOOK_URL"),
