@@ -3,11 +3,6 @@ import type { Room, JankenStateDto } from '../common/common-types.js'
 
 import { Player } from "./users.js";
 
-export interface Participant
-{
-    user: Player;
-}
-
 export interface StreamSlot
 {
     streamId: number,
@@ -18,8 +13,8 @@ export interface StreamSlot
     isReady: boolean,
     withSound: boolean | null,
     withVideo: boolean | null,
-    publisher: Participant | null,
-    listeners: Participant[],
+    publisher: Player | null,
+    listeners: Player[],
     isVisibleOnlyToSpecificUsers: boolean | null,
     allowedListenerIDs: string[],
     streamIsVtuberMode: boolean | null,

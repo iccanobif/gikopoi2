@@ -54,7 +54,7 @@ export function getStreamMetadata(stream: StreamSlot): StreamMetadata | null
 {
     if (!stream.publisher) return null
     return {
-        publisherUserId: stream.publisher.user.id,
+        publisherUserId: stream.publisher.id,
         withVideo: stream.withVideo,
         withSound: stream.withSound,
         isVisibleOnlyToSpecificUsers: stream.isVisibleOnlyToSpecificUsers,

@@ -576,7 +576,7 @@ io.on("connection", function (socket)
                 return
             }
 
-            if (stream.publisher !== null && stream.publisher.user == user)
+            if (stream.publisher == user)
             {
                 await clearStream(user);
 
@@ -592,9 +592,9 @@ io.on("connection", function (socket)
             if (stream.isActive && stream.publisher !== null)
             {
                 log.info("server-not-ok-to-stream", user.id)
-                if (isUserBlocking(stream.publisher.user, user))
+                if (isUserBlocking(stream.publisher, user))
                     socket.emit("server-not-ok-to-stream", "start_stream_stream_slot_already_taken_by_blocking_streamer")
-                else if (isUserBlocking(user, stream.publisher.user))
+                else if (isUserBlocking(user, stream.publisher))
                     socket.emit("server-not-ok-to-stream", "start_stream_stream_slot_already_taken_by_blocked_streamer")
                 else
                     socket.emit("server-not-ok-to-stream", "start_stream_stream_slot_already_taken")
@@ -621,7 +621,7 @@ io.on("connection", function (socket)
             stream.withVideo = withVideo
             stream.withSound = withSound
             stream.isVisibleOnlyToSpecificUsers = isVisibleOnlyToSpecificUsers
-            stream.publisher = { user: user };
+            stream.publisher = user;
             stream.listeners = []
             stream.streamIsVtuberMode = streamIsVtuberMode
             stream.isNicoNicoMode = isNicoNicoMode
@@ -631,7 +631,7 @@ io.on("connection", function (socket)
                 if (stream.streamId == streamId &&
                     stream.isActive &&
                     !stream.isReady &&
-                    stream.publisher?.user == user)
+                    stream.publisher == user)
                 {
                     log.info(user.id, "No publisher-connected event received for", streamKey)
                     await clearStream(user)
@@ -674,7 +674,7 @@ io.on("connection", function (socket)
 
             const stream = roomStates[user.areaId][user.roomId].streams[streamSlotId]
             const gateway = stream && getGateway(stream.gatewayId)
-            if (!stream || !stream.isActive || stream.publisher?.user != user || !gateway || !stream.streamKey)
+            if (!stream || !stream.isActive || stream.publisher != user || !gateway || !stream.streamKey)
             {
                 log.info("user-want-to-reconnect-stream", user.id, "no stream to reconnect to")
                 return
@@ -720,8 +720,8 @@ io.on("connection", function (socket)
                 return
             }
 
-            if (!stream.listeners.some(l => l.user == user))
-                stream.listeners.push({ user: user });
+            if (!stream.listeners.some(l => l == user))
+                stream.listeners.push(user);
 
             log.info("server-ok-to-take-stream", user.id, streamKey, "gateway:", gateway.id)
             socket.emit("server-ok-to-take-stream", streamSlotId, createGrant(gateway, user.id, streamKey, "watch"));
@@ -828,11 +828,10 @@ io.on("connection", function (socket)
             // Disconnect listeners from streams they can't see anymore
             for (const stream of streams)
             {
-                const publisher = stream.publisher
-                if (!publisher) continue
+                if (!stream.publisher) continue
                 for (const listener of stream.listeners.slice())
-                    if (isUserBlocking(publisher.user, listener.user) || isUserBlocking(listener.user, publisher.user))
-                        dropListener(listener.user, stream)
+                    if (isUserBlocking(stream.publisher, listener) || isUserBlocking(listener, stream.publisher))
+                        dropListener(listener, stream)
             }
 
             emitServerStats(user.areaId);
@@ -943,7 +942,7 @@ io.on("connection", function (socket)
         try
         {
             log.info("user-update-allowed-listener-ids", user.id, JSON.stringify(allowedListenerIDs))
-            const stream = roomStates[user.areaId][user.roomId].streams.find(s => s.publisher?.user.id == user.id)
+            const stream = roomStates[user.areaId][user.roomId].streams.find(s => s.publisher?.id == user.id)
             if(!stream) return;
             if (!Array.isArray(allowedListenerIDs) || !allowedListenerIDs.every(id => typeof id == "string")) return;
             stream.allowedListenerIDs = allowedListenerIDs
@@ -951,9 +950,9 @@ io.on("connection", function (socket)
             const metadata = getStreamMetadata(stream)
             if (stream.gatewayId !== null && stream.streamKey !== null && metadata)
                 updateStreamMetadata(stream.gatewayId, stream.streamKey, metadata)
-            const revokedListeners = stream.listeners.filter(l => !allowedListenerIDs.includes(l.user.id));
+            const revokedListeners = stream.listeners.filter(l => !allowedListenerIDs.includes(l.id));
             for (const listener of revokedListeners) {
-                await dropListener(listener.user, stream);
+                await dropListener(listener, stream);
             }
             
             sendUpdatedStreamSlotState(user)
@@ -983,7 +982,7 @@ function emitServerStats(areaId: string)
     const logLineAreas = siteAreas.map(area =>
     {
         return area.id + " users: " + allConnectedUsers.filter(u => u.areaId == area.id).length + " " +
-            area.id + " streams: " + Object.values(roomStates[area.id]).map(s => s.streams).flat().filter(s => s.publisher != null && s.publisher.user.id).length
+            area.id + " streams: " + Object.values(roomStates[area.id]).map(s => s.streams).flat().filter(s => s.publisher != null && s.publisher.id).length
     }).join(" ")
     const allIps = new Set(allConnectedUsers.map(u => Array.from(u.ips.values())).flat())
     const allActiveIps = new Set(allConnectedUsers.filter(u => !u.isInactive).map(u => Array.from(u.ips.values())).flat())
@@ -1001,7 +1000,7 @@ function emitServerStats(areaId: string)
                 streamCount: Object.values(roomStates[areaId])
                     .map(s => s.streams)
                     .flat()
-                    .filter(s => s.publisher !== null && s.publisher.user.id && connectedUserIds.has(s.publisher.user.id))
+                    .filter(s => s.publisher !== null && s.publisher.id && connectedUserIds.has(s.publisher.id))
                     .length.toString()
             })
     });
@@ -1035,21 +1034,20 @@ function toStreamSlotDtoArray(user: Player, streamSlots: StreamSlot[]): StreamSl
 {
     return streamSlots.map((s) =>
     {
-        const publisherUser = (s.publisher !== null ? s.publisher.user : null);
-        const isInactive = !publisherUser
-            || (user && publisherUser.id != user.id
-                && (isUserBlocking(user, publisherUser)
-                    || isUserBlocking(publisherUser, user)));
+        const isInactive = !s.publisher
+            || (user && s.publisher.id != user.id
+                && (isUserBlocking(user, s.publisher)
+                    || isUserBlocking(s.publisher, user)));
         return {
             isActive: isInactive ? false : s.isActive,
             isReady: isInactive ? false : s.isReady,
             withSound: isInactive ? null : s.withSound,
             withVideo: isInactive ? null : s.withVideo,
-            userId: isInactive ? null : publisherUser!.id,
+            userId: isInactive ? null : (s.publisher?.id || null),
             isVisibleOnlyToSpecificUsers: isInactive ? null : s.isVisibleOnlyToSpecificUsers,
             isAllowed: !s.isVisibleOnlyToSpecificUsers
                        || !!s.allowedListenerIDs.find(id => id == user.id)
-                       || s.publisher?.user.id == user.id,
+                       || s.publisher?.id == user.id,
             streamIsVtuberMode: isInactive ? null : s.streamIsVtuberMode,
             isNicoNicoMode: isInactive ? null : s.isNicoNicoMode,
             isJumping: false,
@@ -1136,7 +1134,7 @@ app.get("/api/server_generated_bundle.js", async (req, res) =>
             streamCount: Object.values(roomStates[areaId])
                 .map(s => s.streams)
                 .flat()
-                .filter(s => s.publisher != null && s.publisher.user.id && connectedUserIds.has(s.publisher.user.id))
+                .filter(s => s.publisher != null && s.publisher.id && connectedUserIds.has(s.publisher.id))
                 .length
         }]
     }))
@@ -1398,7 +1396,7 @@ app.post("/api/media-gateway/events", async (req, res) =>
 
         const parsedKey = typeof streamKey == "string" ? parseStreamKey(streamKey) : null
         const stream = parsedKey && roomStates[parsedKey.areaId]?.[parsedKey.roomId]?.streams[parsedKey.slotId]
-        const publisher = stream?.publisher?.user
+        const publisher = stream?.publisher
 
         // Ignore events about streams that already ended
         if (!stream || !publisher || !stream.isActive || stream.streamKey !== streamKey || publisher.id !== userId)
@@ -1514,7 +1512,7 @@ app.get(`/admin/user-list`, (req, res) => {
                                                     + user.roomId + " "
                                                     + " &lt;" + user.name +  "&gt;"
                                                     + user.lastRoomMessage
-                                                    + " streaming: " + (streamSlots.find(s=> s.publisher !== null && s.publisher.user == user) ? "Y" : "N")
+                                                    + " streaming: " + (streamSlots.find(s=> s.publisher == user) ? "Y" : "N")
                                                     + " " + user.ips
                                                     + "</label>").join("</br>")
 
@@ -1782,8 +1780,8 @@ function canTakeStream(user: Player, stream: StreamSlot, streamKey: string): boo
         && roomStates[key.areaId]?.[key.roomId]?.streams[key.slotId] === stream
         // Both directions: a user who blocked the streamer is invisible to the streamer,
         // so it mustn't be able to watch the stream unnoticed.
-        && !isUserBlocking(stream.publisher.user, user)
-        && !isUserBlocking(user, stream.publisher.user)
+        && !isUserBlocking(stream.publisher, user)
+        && !isUserBlocking(user, stream.publisher)
         && (!stream.isVisibleOnlyToSpecificUsers || stream.allowedListenerIDs.includes(user.id))
 }
 
@@ -1797,7 +1795,7 @@ function getAllStreamSlots(): StreamSlot[]
 // Removes a listener from a stream and disconnects it from the media gateway.
 async function dropListener(user: Player, stream: StreamSlot)
 {
-    const listenerIndex = stream.listeners.findIndex(p => p.user == user);
+    const listenerIndex = stream.listeners.findIndex(p => p == user);
     if (listenerIndex === -1) return
     stream.listeners.splice(listenerIndex, 1)
     log.info("dropListener", user.id, stream.streamKey)
@@ -1814,7 +1812,7 @@ async function clearStream(user: Player)
         log.info(user.id, "trying clearStream:", user.areaId, user.roomId)
 
         const roomState = roomStates[user.areaId][user.roomId];
-        const stream = roomState.streams.find(s => s.publisher !== null && s.publisher.user == user);
+        const stream = roomState.streams.find(s => s.publisher == user);
 
         if (stream && stream.isActive)
         {
@@ -1869,7 +1867,7 @@ async function clearStreamsOfGateway(gatewayId: string)
 {
     for (const stream of getAllStreamSlots())
         if (stream.gatewayId == gatewayId && stream.publisher !== null)
-            await clearStream(stream.publisher.user)
+            await clearStream(stream.publisher)
 }
 
 // Gives a publisher whose connection to the media gateway dropped some time to
@@ -1878,12 +1876,12 @@ async function clearStreamsOfGateway(gatewayId: string)
 function startPublisherReconnectGracePeriod(stream: StreamSlot)
 {
     const streamKey = stream.streamKey
-    const publisher = stream.publisher?.user
+    const publisher = stream.publisher
     if (!publisher || !streamKey) return
     setTimeout(async () =>
     {
         if (stream.streamKey === streamKey && stream.isActive
-            && stream.publisher?.user == publisher && stream.publisherSessionId === null)
+            && stream.publisher == publisher && stream.publisherSessionId === null)
         {
             log.info(publisher.id, "publisher didn't reconnect to the media gateway", streamKey)
             await clearStream(publisher)
@@ -1928,8 +1926,8 @@ function rebuildStreamSlots(gatewayStreams: { gatewayId: string, info: GatewaySt
             }
             rebuiltSlots.push(result)
             log.info("Rebuilt stream", info.streamKey, "from media gateway", gatewayId,
-                "publisher:", result.publisher?.user.id, "ready:", info.ready,
-                "listeners:", result.listeners.map(l => l.user.id).join(","))
+                "publisher:", result.publisher?.id, "ready:", info.ready,
+                "listeners:", result.listeners.map(l => l.id).join(","))
         }
         catch (exc)
         {
@@ -1953,7 +1951,7 @@ function rebuildStreamSlot(gatewayId: string, info: GatewayStreamInfo): StreamSl
     if (!publisher) return "unknown publisher " + metadata.publisherUserId
     if (info.publisher && info.publisher.userId != publisher.id) return "the publisher session belongs to another user"
     if (publisher.areaId != key.areaId || publisher.roomId != key.roomId) return "the publisher is in another room"
-    if (getAllStreamSlots().some(s => s.publisher?.user == publisher)) return "the publisher has another stream"
+    if (getAllStreamSlots().some(s => s.publisher == publisher)) return "the publisher has another stream"
 
     slot.streamId = Math.max(slot.streamId, key.streamId) // the next stream on this slot gets a new key
     slot.streamKey = info.streamKey
@@ -1969,7 +1967,7 @@ function rebuildStreamSlot(gatewayId: string, info: GatewayStreamInfo): StreamSl
     slot.allowedListenerIDs = metadata.allowedListenerIDs
     slot.streamIsVtuberMode = metadata.streamIsVtuberMode
     slot.isNicoNicoMode = metadata.isNicoNicoMode
-    slot.publisher = { user: publisher }
+    slot.publisher = publisher
     slot.listeners = []
 
     for (const watcher of info.watchers)
@@ -1980,9 +1978,9 @@ function rebuildStreamSlot(gatewayId: string, info: GatewayStreamInfo): StreamSl
             && listener.areaId == key.areaId && listener.roomId == key.roomId
             && !isUserBlocking(publisher, listener) && !isUserBlocking(listener, publisher)
             && (!slot.isVisibleOnlyToSpecificUsers || slot.allowedListenerIDs.includes(listener.id))
-            && !slot.listeners.some(l => l.user == listener))
+            && !slot.listeners.some(l => l == listener))
         {
-            slot.listeners.push({ user: listener })
+            slot.listeners.push(listener)
         }
         else
         {
@@ -2005,7 +2003,7 @@ function rebuildStreamSlot(gatewayId: string, info: GatewayStreamInfo): StreamSl
         try
         {
             if (slot.streamKey !== streamKey || !slot.publisher) return
-            const publisherUser = slot.publisher.user
+            const publisherUser = slot.publisher
             if (publisherUser.isGhost)
             {
                 log.info(publisherUser.id, "publisher of rebuilt stream", streamKey, "didn't reconnect")
@@ -2013,10 +2011,10 @@ function rebuildStreamSlot(gatewayId: string, info: GatewayStreamInfo): StreamSl
                 return
             }
             for (const listener of slot.listeners.slice())
-                if (listener.user.isGhost)
+                if (listener.isGhost)
                 {
-                    log.info(listener.user.id, "listener of rebuilt stream", streamKey, "didn't reconnect")
-                    await dropListener(listener.user, slot)
+                    log.info(listener.id, "listener of rebuilt stream", streamKey, "didn't reconnect")
+                    await dropListener(listener, slot)
                 }
         }
         catch (exc)
@@ -2084,8 +2082,8 @@ function retryGatewayRebuild(gatewayId: string)
             const areaIds = new Set<string>()
             for (const slot of rebuiltSlots)
             {
-                sendUpdatedStreamSlotState(slot.publisher!.user)
-                areaIds.add(slot.publisher!.user.areaId)
+                sendUpdatedStreamSlotState(slot.publisher!)
+                areaIds.add(slot.publisher!.areaId)
             }
             for (const areaId of areaIds)
                 emitServerStats(areaId)
