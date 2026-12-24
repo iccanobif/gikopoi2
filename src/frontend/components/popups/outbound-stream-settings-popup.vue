@@ -108,7 +108,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue';
 import { GikopoipoiPreferences, OutboudStreamSettingPopupOutput, OutboundStreamSettings } from '../../types';
-import { getDeviceList, showAlert } from '../../utils';
+import { getDeviceList, getStreamSources, showAlert } from '../../utils';
 import i18next from 'i18next';
 import { registerPopupCloseHandle, unregisterPopupCloseHandle } from '../../popup-close-bus';
 
@@ -202,12 +202,10 @@ function cancel() {
 async function confirm() {
     isDisabled.value = true
 
-    const includeVideoDevices = outboundStreamSettings.value.streamMode != "sound" && !outboundStreamSettings.value.streamScreenCapture;
-    const includeAudioDevices = outboundStreamSettings.value.streamMode == "sound"
-        || (outboundStreamSettings.value.streamMode == "video_sound" && !(outboundStreamSettings.value.streamScreenCapture && outboundStreamSettings.value.streamScreenCaptureAudio));
+    const sources = getStreamSources(outboundStreamSettings.value);
 
     try {
-        const deviceList = await getDeviceList(includeAudioDevices, includeVideoDevices)
+        const deviceList = await getDeviceList(sources.needsAudioDevice, sources.needsVideoDevice)
         isOpen.value = false;
         isDisabled.value = false
 

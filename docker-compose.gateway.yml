@@ -1,0 +1,45 @@
+# Runs only the media gateways. Use them on their own when running yarn dev-backend and
+# yarn dev-frontend directly on the host (docker compose -f docker-compose.gateway.yml up,
+# with MEDIA_GATEWAY_WEBHOOK_URL=http://host.docker.internal:8085/api/media-gateway/events
+# in .env); docker-compose.yml includes it, so the full stack also gets it.
+#
+# There are two gateways, to test load balancing and failover between gateways. The backend
+# uses only the ones listed in mediaGateways in local-settings.json, so the second one stays
+# unused unless it's added there (see docs/setup-media-gateway.md).
+
+x-media-gateway-environment: &media-gateway-environment
+  # The gateway advertises this IP in its ICE candidate instead of the container IP,
+  # so that browsers can reach the UDP port published below. It can't be 127.0.0.1,
+  # because browsers don't send media to loopback. Set MEDIA_GATEWAY_PUBLIC_IP in .env
+  # to the LAN IP of this machine.
+  MEDIA_GATEWAY_PUBLIC_IP: ${MEDIA_GATEWAY_PUBLIC_IP:?set MEDIA_GATEWAY_PUBLIC_IP in .env to this machine's LAN IP}
+  # Must match mediaGatewaySecret and mediaGatewayAdminSecret in local-settings.json
+  MEDIA_GATEWAY_SECRET: localsecret
+  MEDIA_GATEWAY_ADMIN_SECRET: localadminsecret
+  MEDIA_GATEWAY_WEBHOOK_URL: ${MEDIA_GATEWAY_WEBHOOK_URL:-http://backend:8085/api/media-gateway/events}
+
+services:
+  media-gateway-1:
+    image: gikopoi2-media-gateway
+    build: ./src/gateway
+    environment:
+      <<: *media-gateway-environment
+      MEDIA_GATEWAY_UDP_PORT: "10000"
+    ports:
+      # The browser reaches the HTTP API at http://localhost:8090 (mediaGateways[].url).
+      # So does a backend running on the host; the backend container of docker-compose.yml
+      # uses http://media-gateway-1:8080 instead (MEDIA_GATEWAY_INTERNAL_URLS).
+      - "8090:8080"
+      # The UDP port must be the same inside and outside the container, because it's the
+      # port the gateway advertises to browsers.
+      - "10000:10000/udp"
+
+  media-gateway-2:
+    image: gikopoi2-media-gateway
+    build: ./src/gateway
+    environment:
+      <<: *media-gateway-environment
+      MEDIA_GATEWAY_UDP_PORT: "10001"
+    ports:
+      - "8091:8080"
+      - "10001:10001/udp"
