@@ -80,7 +80,8 @@ import {
     debouncedPlaySound,
     emitter,
     showAlert,
-    parseMessageSpoilers
+    parseMessageSpoilers,
+    getStreamSources,
 } from "./utils";
 import { debouncedSpeakTest, speak } from "./tts";
 import { RTCPeer } from "./rtcpeer";
@@ -2694,11 +2695,7 @@ const vueApp = createApp(defineComponent({
                 // - video + sound (screen sharing)
                 // - video + sound (screen sharing + desktop audio)
 
-                const withVideo = this.preferences.streamMode != "sound";
-                const withSound = this.preferences.streamMode != "video";
-
-                const withScreenCapture = this.preferences.streamScreenCapture && withVideo
-                const withScreenCaptureAudio = this.preferences.streamScreenCaptureAudio && withScreenCapture && withSound
+                const { withVideo, withSound, withScreenCapture, withScreenCaptureAudio } = getStreamSources(this.preferences)
 
                 // Force all the other advanced settings if desktop audio sharing is enabled.
                 // Can't remember why, but the UI hides those settings when sharing desktop audio.
@@ -3136,10 +3133,22 @@ const vueApp = createApp(defineComponent({
             setAndPersist(this.preferences, "streamNoiseSuppression", result.outboundStreamSettings.streamNoiseSuppression)
             setAndPersist(this.preferences, "streamAutoGain", result.outboundStreamSettings.streamAutoGain)
 
-            // No need to select devices if both video and audio are being captured from the screen
-            // (can capture screen audio only if you have also selected screen video).
-            if (!result.outboundStreamSettings.streamScreenCaptureAudio)
+            // No need to select devices if the stream doesn't use any, for example a video only stream
+            // with screen capture, or a stream with both video and audio captured from the screen.
+            const sources = getStreamSources(result.outboundStreamSettings)
+            if (sources.needsAudioDevice || sources.needsVideoDevice)
             {
+                // The stream needs a device that isn't available: don't let the user continue
+                // with a device selection popup with nothing to select.
+                if ((sources.needsAudioDevice && !result.deviceList.some(d => d.type == "audioinput"))
+                    || (sources.needsVideoDevice && !result.deviceList.some(d => d.type == "videoinput")))
+                {
+                    showAlert(this.$t("msg.error_obtaining_media"))
+                    this.wantToStream = false
+                    this.streamSlotIdInWhichIWantToStream = null
+                    return
+                }
+
                 const deviceSelectionPopup = this.$refs.deviceSelectionPopup as any;
                 const deviceSelectionResult = (await deviceSelectionPopup.openPopup(result.deviceList) as DeviceSelection | null);
 
