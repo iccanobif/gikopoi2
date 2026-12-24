@@ -20,6 +20,7 @@ x-media-gateway-environment: &media-gateway-environment
 
 services:
   media-gateway-1:
+    image: gikopoi2-media-gateway
     build: ./src/gateway
     environment:
       <<: *media-gateway-environment
@@ -34,6 +35,7 @@ services:
       - "10000:10000/udp"
 
   media-gateway-2:
+    image: gikopoi2-media-gateway
     build: ./src/gateway
     environment:
       <<: *media-gateway-environment
