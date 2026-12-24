@@ -230,7 +230,7 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 ### Deployment
 - `src/gateway/Dockerfile`: multi-stage build that ends in a distroless or `scratch` image.
 - `docker-compose.gateway.yml` replaces `docker-compose.janus.yml`, and `docker-compose.yml` includes it. It has:
-  - the HTTP port, published on `localhost:8090` (browser) and reached by the backend at `http://media-gateway:8080`
+  - the HTTP port, published on `localhost:8090` (browser) and reached by the backend at `http://media-gateway-1:8080`
   - one UDP media port, 10000 (ICE-TCP is supported by the gateway with `MEDIA_GATEWAY_TCP_PORT`, but not enabled in compose)
   - `MEDIA_GATEWAY_PUBLIC_IP` from `.env` (same role as `JANUS_PUBLIC_IP`)
 - The gateway is configured with environment variables, see `docs/setup-media-gateway.md`.

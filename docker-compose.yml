@@ -11,8 +11,14 @@ services:
     command: sh -c "yarn install && yarn dev-backend"
     ports:
       - "8085:8085"
+    environment:
+      # Inside this container, "localhost" in mediaGateways[].url would point at the backend
+      # container itself: reach the gateways by their compose service names instead.
+      # Entries for gateways that aren't in local-settings.json are ignored.
+      - MEDIA_GATEWAY_INTERNAL_URLS=local=http://media-gateway-1:8080,local2=http://media-gateway-2:8080
     depends_on:
-      - media-gateway
+      - media-gateway-1
+      - media-gateway-2
 
   frontend:
     image: node:24

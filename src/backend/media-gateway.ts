@@ -169,7 +169,8 @@ async function adminRequest(gateway: MediaGatewaySettings, method: string, path:
     const headers: Record<string, string> = { "Authorization": "Bearer " + settings.mediaGatewayAdminSecret }
     if (options.body !== undefined)
         headers["Content-Type"] = "application/json"
-    const response = await fetch(gateway.url.replace(/\/$/, "") + path, {
+    const baseUrl = gateway.internalUrl ?? gateway.url
+    const response = await fetch(baseUrl.replace(/\/$/, "") + path, {
         method,
         headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),

@@ -59,21 +59,43 @@ in a row (or restarts) gets its streams cleared and doesn't receive new ones unt
 
 ## Local development
 
-Run the backend and the frontend directly on the host (`yarn dev-backend` and
-`yarn dev-frontend`), and run only the gateway in Docker with
-`docker compose -f docker-compose.gateway.yml up`. Both the browser and the host backend
-then reach the gateway at `http://localhost:8090`, which is the single `url` in
-`local-settings.json.example`. Set `MEDIA_GATEWAY_PUBLIC_IP` in `.env` to the LAN IP of the
-machine (not 127.0.0.1: browsers don't send media to loopback), and
-`MEDIA_GATEWAY_WEBHOOK_URL=http://host.docker.internal:8085/api/media-gateway/events`.
+In both setups below, set `MEDIA_GATEWAY_PUBLIC_IP` in `.env` to the LAN IP of the machine
+(not 127.0.0.1: browsers don't send media to loopback), and use the `mediaGateways` of
+`local-settings.json.example`: the browser reaches the gateway at `http://localhost:8090`.
 
-(The full `docker compose up` runs the backend in a container, where `localhost:8090` would
-point at the container itself, so use the host setup above for stream development.)
+**Everything in Docker** (`docker compose up`): the backend runs in a container, where
+`localhost:8090` would point at the backend container itself. So `docker-compose.yml` sets
+`MEDIA_GATEWAY_INTERNAL_URLS=local=http://media-gateway-1:8080,...` for the backend, which then
+reaches the gateway by its compose service name. The variable maps gateway ids to the URL
+the backend uses for them (comma separated `id=url` pairs); gateways without an entry use
+their `url`. Browsers always get `url`. Production doesn't need it.
+
+**Backend and frontend on the host** (`yarn dev-backend` and `yarn dev-frontend`), and only
+the gateway in Docker with `docker compose -f docker-compose.gateway.yml up`: the host backend
+reaches the gateway at `http://localhost:8090` like the browser does. Also set
+`MEDIA_GATEWAY_WEBHOOK_URL=http://host.docker.internal:8085/api/media-gateway/events` in
+`.env`, so that the gateway can reach the backend on the host.
+
+**Two gateways**, to test load balancing and failover: compose always starts a second
+gateway too (`media-gateway-2`, HTTP on port 8091, media on UDP port 10001), but the backend
+uses it only if it's in `local-settings.json`:
+
+```json
+"mediaGateways": [
+    { "id": "local", "url": "http://localhost:8090" },
+    { "id": "local2", "url": "http://localhost:8091" }
+],
+```
+
+The id must be `local2`, because that's the id `MEDIA_GATEWAY_INTERNAL_URLS` maps to
+`media-gateway-2` in `docker-compose.yml`. To simulate a gateway going down, stop its
+container (`docker compose stop media-gateway-2`): the backend clears its streams after two
+failed health checks, and assigns new streams to the other gateway.
 
 The Go tests run in Docker too, no need to install Go:
 
 ```sh
-docker run --rm -v "$PWD/gateway:/src" -w /src golang:1.27.5 go test -race ./...
+docker run --rm -v "$PWD/src/gateway:/src" -w /src golang:1.27.5 go test -race ./...
 ```
 
 ## Production server
