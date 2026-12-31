@@ -1055,6 +1055,9 @@
   top: 5px;
   left: 5px;
 }
+.theme-flashpoi #logged-out-page:lang(ja):has(img:active)::before {
+  content: "こんにちは！";
+}
 /* I couldn't think of anything good for the link colors. */
 .theme-flashpoi #logged-out-page a:link,
 .theme-flashpoi #logged-out-page a:visited {
