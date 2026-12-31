@@ -49,6 +49,8 @@ export class RoomSession {
   // TODO: split the room state updated event into more granulare events (streams updates, user updates, etc.)
   //       it's silly to recreate the user state even if for example only the janken status has changed.
   private readonly roomStateUpdateEventHandlers = new Set<(dto: RoomStateDto) => void>();
+  // Used instead of addUser() for users received from the server, see setAddUserInterceptor()
+  private addUserInterceptor: ((userDTO: PlayerDto) => User) | null = null;
 
   constructor() {
     this.state = {
@@ -109,7 +111,7 @@ export class RoomSession {
 
     this.state.users = {};
     for (const user of initialRoomState.connectedUsers) {
-      this.addUser(user);
+      this.addUserFromServer(user);
     }
 
     return {
@@ -137,7 +139,7 @@ export class RoomSession {
     this.state.connectionLost = false;
 
     this.socket.on("server-user-joined-room", (user: PlayerDto) => {
-      this.addUser(user);
+      this.addUserFromServer(user);
 
       for (const handler of this.userJoinedRoomEventHandlers) {
         handler(user);
@@ -158,7 +160,7 @@ export class RoomSession {
 
       this.state.users = {};
       for (const user of dto.connectedUsers) {
-        this.addUser(user);
+        this.addUserFromServer(user);
       }
 
       for (const handler of this.roomStateUpdateEventHandlers) {
@@ -295,6 +297,19 @@ export class RoomSession {
       this.state.users[userDTO.id] = newUser;
 
       return newUser;
+  }
+
+  // Userscripts (e.g. poipoi-extension) monkeypatch the root component's addUser() to rewrite
+  // user names, auto-ignore users, etc. This lets the root component route all users received
+  // from the server through its addUser(), so that those patches keep working.
+  setAddUserInterceptor(interceptor: (userDTO: PlayerDto) => User) {
+    this.addUserInterceptor = interceptor;
+  }
+
+  private addUserFromServer(userDTO: PlayerDto): User {
+    return this.addUserInterceptor
+      ? this.addUserInterceptor(userDTO)
+      : this.addUser(userDTO);
   }
 
   getUser(userId: string): User | undefined {

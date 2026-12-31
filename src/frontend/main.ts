@@ -16,6 +16,7 @@ import type {
     PointerState,
     Stats,
     RoomStateDto,
+    PlayerDto,
     MoveDto,
     RTCPeerSlot,
     ClientRoomObject,
@@ -316,6 +317,14 @@ const vueApp = createApp(defineComponent({
             outboundAudioProcessor: null as AudioProcessor | null,
         }
     },
+    computed: {
+        // Kept only for backwards compatibility with userscripts and browser extensions,
+        // which access vm.users directly. Internal code should use roomSession.state.users.
+        users(): Users
+        {
+            return this.roomSession.state.users
+        },
+    },
     mounted()
     {
         if (this.appState == "redirect_notice")
@@ -368,12 +377,22 @@ const vueApp = createApp(defineComponent({
 
         this.devicePixelRatio = this.getDevicePixelRatio();
 
+        // The arrow function looks up this.addUser on every call, so that it picks up
+        // userscripts' monkeypatches even if they're installed after this point.
+        this.roomSession.setAddUserInterceptor((userDTO) => this.addUser(userDTO));
+
         emitter.on("show-alert", this.showWarningToast);
     },
     unmounted() {
         emitter.off("show-alert", this.showWarningToast);
     },
     methods: {
+        // Kept only for backwards compatibility with userscripts and browser extensions,
+        // which monkeypatch it (see RoomSession.setAddUserInterceptor()).
+        addUser(userDTO: PlayerDto): User
+        {
+            return this.roomSession.addUser(userDTO)
+        },
         async login(username: string, password: string, areaId: string, characterId: string)
         {
             try {
@@ -758,7 +777,8 @@ const vueApp = createApp(defineComponent({
                 this.connectionRefused = true;
             });
 
-            this.roomSession.registerRoomStateUpdateEventHandler(this.updateRoomState);
+            // Arrow function so that userscripts' monkeypatches of updateRoomState() are picked up
+            this.roomSession.registerRoomStateUpdateEventHandler((dto) => this.updateRoomState(dto));
 
             this.roomSession.socket.on("server-msg", (userId: string, msg: string) =>
             {
