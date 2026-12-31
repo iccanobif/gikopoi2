@@ -1,0 +1,1798 @@
+/* Latest version 2026-12-30 */
+
+#page-container.theme-flashpoi {
+  background-image: none;
+  /* What follows is a hack to get Gikopoipoi to display a different background color*/
+  background-color: #d0d0d0;
+  border-image: fill 0 linear-gradient(#c0c0c0, #c0c0c0);
+}
+
+.theme-flashpoi #canvas-container {
+  outline: 1px solid #929292;
+  outline-offset: 0px;
+}
+
+.theme-flashpoi #room-canvas:focus {
+  outline: none; /* Fixes ugly double outline when focused in Chrome. */
+}
+
+/* Make the game default to a bit over orginal Gikopoi's width (original was 650px) if space allows it, and 70% of the screen otherwise (as in default poipoi theme) */
+.theme-flashpoi #main-section {
+  width: min(70%, 700px);
+}
+
+.theme-flashpoi #infobox {
+  background-color: rgba(120, 120, 120, 0.1);
+  font-family: IPAMonaPGothic,'IPA モナー Pゴシック',Monapo,Mona,'MS PGothic','ＭＳ Ｐゴシック',submona,sans-serif;
+  text-shadow: none;
+}
+.theme-flashpoi #infobox-button {
+  top: 1px;
+  right: 1px;
+}
+
+/* Message Log */
+.theme-flashpoi #chat-log-label {
+  font-size: 16px;
+  font-weight: bold;
+}
+/* This is a bit silly, but I want it to say "Message Log" and not "Log" */
+/* Should probably be removed. */
+.theme-flashpoi #chat-log-label:lang(en) {
+  font-size: 0;
+}
+.theme-flashpoi #chat-log-container:lang(en):before {
+  content:"Message Log";
+  font-weight: bold;
+}
+
+.theme-flashpoi .log-above-toolbar #chat-log-label,
+.theme-flashpoi .log-above-toolbar #chat-log-container:lang(en):before {
+  display: none;
+}
+/*End of Message Log */
+
+
+
+/* Toolbar Background */
+.theme-flashpoi #toolbar {
+  padding: 0px;
+  margin: 0px;
+  margin-top: -3px;
+  
+  background:
+    url("/images/flashpoi/toolbar_fish_flashpoi.svg") border-box top 24px right 128px,
+    linear-gradient(calc(90deg - 3.5deg), #fff7d7 4%, #63d7f8 70%) border-box border-box;
+  background-repeat: no-repeat;
+  border: 12px outset rgba(255, 255, 255, 0.6); /* Never gets displayed if assets load. */
+  border-radius: 7px;
+  border-image: url("/images/flashpoi/toolbar_border_overlay_flashpoi.svg") fill 11.5 11 11.5 11;
+  
+  scrollbar-width: thin;
+  scrollbar-color: #fb9b3eab transparent;
+  
+  z-index: 1; /* For positioning the bubble arrows under the bubble buttons */
+}
+/* End of Toolbar Background */
+
+
+/* Textbox Styling */
+.theme-flashpoi #toolbar-text-input {
+  font-size: 0px; /* Removes the Input label */
+}
+
+.theme-flashpoi #input-textbox {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid black;
+  font-size: 16px;
+  scrollbar-width: thin;
+  padding: 1px;
+  scrollbar-color: #bccfd3 transparent;
+}
+.theme-flashpoi #input-textbox::selection {
+  color: white;
+  background: black;
+}
+
+.theme-flashpoi #input-textbox:focus {
+  outline: none !important;
+}
+
+.theme-flashpoi #toolbar-text-input button {
+  /*margin-bottom: 1px; /* I do not remember why I had this. */
+  margin-right: 1px;
+}
+/* End of Textbox Styling */
+
+
+/* Old Gikopoi Buttons */
+.theme-flashpoi #login-page button,
+.theme-flashpoi #toolbar button
+{
+  position: relative;
+  border: 1px solid #9f9f9f;
+  box-shadow:
+    inset 1px 1px #fce7fe,
+    1px 1px #fce7fe;
+  background-color: transparent;
+  padding: 2px 5px;
+  margin: 2px;
+  min-height: 0px;
+  border-radius: 4.0px;
+  white-space: nowrap;
+  color: #989898;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.theme-flashpoi #login-page button:hover:enabled,
+.theme-flashpoi #toolbar button:hover:enabled {
+  border: 1px solid #9f9f9f;
+}
+
+.theme-flashpoi #login-page button:active:hover,
+.theme-flashpoi #toolbar #send-button:active:hover,
+.theme-flashpoi .tooltip-section:has(#btn-rula) > button:active:hover,
+.theme-flashpoi  #toolbar .tooltip-section:has(.fa-cogs) > button:active:hover
+{
+  box-shadow: none;
+  border-image: url(/images/flashpoi/button_active_flashpoi.svg) fill 8.9 / 10px / 0px stretch;
+}
+
+.theme-flashpoi #login-page button:focus-visible,
+.theme-flashpoi #toolbar button:focus-visible
+{
+  outline: 2px solid #ffff00;
+}
+/* End of Old Gikopoi Buttons */
+
+
+/* Logout Button */
+.theme-flashpoi .tooltip-section:has(> #logout-button) > button,
+.theme-flashpoi .tooltip-section:has(> #logout-button) > button:active:not(:hover) {
+  border: 1px solid #9f9f9f;
+  box-shadow:
+    inset -4.5px -3.5px #85d9f4,
+    inset 1px 1px #fce7fe,
+    0 0 0 1px #85d9f4,
+    2px 2px #fce7fe;
+  border-radius: 4px 4px 8.5px 7px / 4px;
+  background: transparent;
+}
+.theme-flashpoi .tooltip-section:has(> #logout-button) > button::before {
+  content: "";
+  display: block;
+  background: url("/images/flashpoi/logout_text_flashpoi.svg") no-repeat padding-box center / cover;
+  margin: auto;
+  width: 69px;
+  height: 13px;
+  font-family: sans-serif;
+  font-weight: bold;
+  font-size: 13px;
+  color: white;
+  transform: translateX(1px);
+}
+.theme-flashpoi .tooltip-section:has(> #logout-button) > button:hover:not(:active)::before,
+.theme-flashpoi .tooltip-section:has(> #logout-button) > button:active:not(:hover)::before {
+  background: url("/images/flashpoi/logout_text_hover_flashpoi.svg") no-repeat padding-box center / auto 100%;
+  height: 11px;
+  transform: translate(1px, 1px);
+}
+.theme-flashpoi .tooltip-section:has(> #logout-button) > button:active:hover {
+  border: 1px solid;
+  border-radius: 8.5px 7px 8.5px 7px / 4px;
+  border-color: #444444 #fce7fe #fce7fe #444444;
+  box-shadow: none;
+  background:
+    linear-gradient(#ff00001a, #ff00001a) border-box, 
+    url("/images/flashpoi/logout_gradient_flashpoi.svg") no-repeat center / 88px 38px;
+}
+/* End of Logout Button */
+
+
+/* Volume Sliders */
+.theme-flashpoi #toolbar .ui-slider-handle {
+  background-image: linear-gradient(to top left, #85d9f4 , #f2eedd);
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  border-style: solid;
+  width:5px;
+  height:5px;
+  border-width: 6px;
+  left: -7px;
+  border-radius: 30px;
+  border-color: rgba(255, 255, 255, 0.6) rgba(170, 170, 170, 0.6) rgba(170, 170, 170, 0.6) rgba(255, 255, 255, 0.6);
+  outline: 1px solid rgba(62, 62, 62, 0.2);
+  transform: translateY(-4px);
+}
+
+.theme-flashpoi #toolbar .ui-state-hover {
+  outline: 1px solid #fce7fe;
+}
+
+.theme-flashpoi #toolbar .ui-state-focus:not(.ui-state-hover):not(.ui-state-active) {
+  outline: 1px solid #0000ff88;
+  outline: 2px solid #ffff0088; /* For consistency with other focus outlines, might change it back to blue later if I find it annoying. */
+}
+
+.theme-flashpoi #toolbar .ui-state-active {
+  background-image: linear-gradient(to top left, blue, #f2eedd);
+  outline: 1px solid #0000ff88;
+}
+
+.theme-flashpoi #toolbar .tooltip-section .ui-slider {
+  border: 1px solid;
+  border-color: #a89aa9 #fce7fe #fce7fe #a89aa9;
+  box-shadow:
+    inset 1px 1px #303030,
+    1px 1px rgba(99%, 91%, 100%, 0.5);
+  background-color: rgba(94, 94, 94, 0.3);
+}
+
+.theme-flashpoi #toolbar .ui-slider .ui-slider-range {
+  background-color: blue;
+  background-image: linear-gradient(to top, blue , #9f9f9f);
+}
+
+.theme-flashpoi #toolbar .tooltip-volume-section {
+  position: relative;
+  min-width: 33px;
+  max-width: 33px;
+  justify-content: start;
+}
+
+.theme-flashpoi #toolbar .tooltip-volume-section::before {
+  position: absolute;
+  content: "";
+  bottom: -14px;
+  left: 4.4px;
+  background: url("/images/flashpoi/music_notes_flashpoi.svg") no-repeat center / cover;
+  width: 24px;
+  height: 23px;
+}
+
+/* Label rotated sideways for English, vertical text for Japanese and Taiwanese */
+.theme-flashpoi #toolbar .tooltip-volume-section label {
+  position: absolute;
+  transform: rotate(-90deg) translate(-58px,-11px);
+  color: white;
+  font-family: "Tahoma", sans-serif;
+  font-size: 15px;
+  letter-spacing: 1px;
+  max-width: 80px;
+}
+.theme-flashpoi #toolbar .tooltip-volume-section label:lang(ja),
+.theme-flashpoi #toolbar .tooltip-volume-section label:lang(zh-TW) {
+  transform: translate(-13px,-2px);
+  writing-mode: vertical-rl;
+  user-select: none;
+}
+.theme-flashpoi #toolbar .tooltip-volume-section label:lang(zh-TW) {
+  transform: translate(-12.5px,6px);
+}
+.theme-flashpoi #toolbar .tooltip-volume-section label:not(:lang(ja), :lang(zh-TW)) {
+  font-size: 0;
+  line-height: 0;
+  max-height: 0;
+  max-width: 0;
+}
+.theme-flashpoi #toolbar .tooltip-volume-section:has(#sound-effect-volume) label:lang(ja) {
+  transform: translate(-12.5px,3px);
+}
+.theme-flashpoi #toolbar .tooltip-volume-section:has(#sound-effect-volume) label:not(:lang(ja), :lang(zh-TW))::before {
+  content: "Volume";
+  position: relative; 
+  left: 1px;
+  font-size: 14px;
+}
+.theme-flashpoi #toolbar .tooltip-volume-section:has(#voice-volume) label:not(:lang(ja), :lang(zh-TW))::before {
+  content: "TTS Vol.";
+  font-size: 14px;
+}
+/* End of Volume Sliders */
+
+
+/* Movement Buttons */
+.theme-flashpoi .tooltip-section:has(#btn-move-down) {
+  position: relative;
+  
+  display: grid;
+  grid-template-rows: min-content min-content min-content;
+  grid-template-columns: min-content min-content min-content;
+    
+  grid-template-areas:
+    "left  up   right"
+    "left label right"
+    "left down  right";
+  
+  justify-items: center;
+  align-items: center;
+  
+  /* height: 22px + 34px(label height) + 22px = 78px */
+  min-height: 78px;
+  max-height: 78px;
+  
+  /* width: 22px + 45px + 21px = 88px */
+  /* 21px because of -1px margin on right button */
+  min-width: 88px;
+  max-width: 88px;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .non-wrappable-buttons {
+  display: contents;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .tooltip-section-title {
+  grid-area: label;
+  box-sizing: border-box;
+  height: 34px;
+  width: 33px;
+  margin: 0;
+  line-height: 34px;
+  border: 1px solid white;
+  border-radius: 2.5px;
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+  background-color: #93939342;
+  color: #666666;
+  z-index: 2;
+}
+
+/* Display "Move" label in a pseudoelement to stop it being affected by non-Japanese language settings */
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .tooltip-section-title:not(:lang(ja), :lang(zh-TW))::before {
+  content: "Move";
+  font-family: sans-serif;
+  font-size: 12px;
+  color: #666666;
+  transform: translate(1px, 1px);
+}
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .tooltip-section-title:not(:lang(ja), :lang(zh-TW)) {
+  font-size: 0;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button {
+  box-sizing: border-box;
+  border: none;
+  box-shadow: none;
+  margin: 0px;
+  height: 45px;
+  width: 22px;
+  background: url("/images/flashpoi/move_arrow_flashpoi.svg") no-repeat center / 14px 27px;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-up,
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-down {
+  height: 22px;
+  width: 45px;
+  background: url("/images/flashpoi/move_arrow_up_flashpoi.svg") no-repeat center / 27px 14px;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button:hover,
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button:active:not(:hover) {
+  border: 1px solid #9f9f9f;
+  box-shadow:
+    inset 1px 1px #fce7fe,
+    1px 1px #fce7fe;
+  /*border: none;
+  box-shadow: none;*/
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button:active:hover {
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background: url("/images/flashpoi/move_arrow_active_flashpoi.svg") no-repeat center / cover;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-up:active:hover,
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-down:active:hover {
+  background: url("/images/flashpoi/move_arrow_up_active_flashpoi.svg") no-repeat center / cover;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-up {
+  grid-area: up;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-down {
+  grid-area: down;
+  transform: scale(-1, -1);
+  margin-top: -1px;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-left {
+  grid-area: left;
+}
+
+.theme-flashpoi .tooltip-section:has(#btn-move-down) .arrow-button-right {
+  grid-area: right;
+  transform: scale(-1, 1);
+  margin-left: -1px;
+}
+/* End of Movement Buttons */
+
+
+/* Bubble Buttons */
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) {
+  box-sizing: border-box;
+  justify-content: space-between;
+  
+  min-height: 61px;
+  max-height: 61px;
+  height: 61px;
+  
+  min-width: 106px;
+  max-width: 106px;
+  width: 106px;
+  
+  position: relative;
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)):lang(ja) {
+  min-height: 54px;
+  max-height: 54px;
+  height: 54px;
+  
+  min-width: 103px;
+  max-width: 103px;
+  width: 103px;
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .non-wrappable-buttons{
+  justify-content: space-between;
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .tooltip-section-title {
+  position: absolute;
+  box-sizing: border-box;
+  font-size: 0;
+  left: calc(50% - 2px);
+  top: calc(70% - 2px);
+  transform: translate(-50%,-50%);
+  pointer-events: none;
+  width: 29px;
+  height: 47px;
+    
+  background-image: url("/characters/giko/front-standing.svg");
+  background-repeat: no-repeat;
+  background-size: auto 58px;
+  background-position: 50% 0px;
+  
+  animation-name: flashpoi-blink;
+  animation-duration: 7.50s;
+  animation-iteration-count: infinite;
+}
+
+@keyframes flashpoi-blink {
+  0%   {background-image: url("/characters/giko/front-standing.svg");}
+  80%   {background-image: url("/characters/giko/front-standing.svg");}
+  100% {background-image: url("/images/flashpoi/front-standing-blink.svg");}
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button {
+  position: relative;
+  box-sizing: border-box;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  background-repeat: no-repeat;
+  min-height: 24px;
+  max-height: 24px;
+  min-width: 32px;
+  max-width: 32px;
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button:lang(ja) {
+  min-height: 20px;
+  max-height: 20px;
+  min-width: 33px;
+  max-width: 33px;
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button:lang(ja):active:hover {
+  transform: translate(-1px, -1px);
+}
+
+/* I forgot what this was doing. */
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button:active:hover::after {
+  display: none;
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down))::before {
+  content: "";
+  position: absolute;
+  height: 100%;
+  width: 100%;
+  background: url("/images/flashpoi/bubble_arrows_flashpoi.svg") center / 100% auto no-repeat;
+  z-index: -1;
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)):not(:lang(ja))::before {
+  background-position: calc(50% + 0.5px) calc(50% - 0.5px);
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-up {
+  background: url("/images/flashpoi/bubble_en_top_right_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-down {
+  background: url("/images/flashpoi/bubble_en_bottom_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-left {
+  background: url("/images/flashpoi/bubble_en_top_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-right {
+  background: url("/images/flashpoi/bubble_en_bottom_right_flashpoi.svg");
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-up:lang(ja) {
+  background: url("/images/flashpoi/bubble_ja_top_right_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-down:lang(ja) {
+  background: url("/images/flashpoi/bubble_ja_bottom_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-left:lang(ja) {
+  background: url("/images/flashpoi/bubble_ja_top_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-right:lang(ja) {
+  background: url("/images/flashpoi/bubble_ja_bottom_right_flashpoi.svg");
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-up:active:hover {
+  background: url("/images/flashpoi/active_bubble_en_top_right_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-down:active:hover {
+  background: url("/images/flashpoi/active_bubble_en_bottom_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-left:active:hover {
+  background: url("/images/flashpoi/active_bubble_en_top_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-right:active:hover {
+  background: url("/images/flashpoi/active_bubble_en_bottom_right_flashpoi.svg");
+}
+
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-up:lang(ja):active:hover {
+  background: url("/images/flashpoi/active_bubble_ja_top_right_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-down:lang(ja):active:hover {
+  background: url("/images/flashpoi/active_bubble_ja_bottom_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-left:lang(ja):active:hover {
+  background: url("/images/flashpoi/active_bubble_ja_top_left_flashpoi.svg");
+}
+.theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) .arrow-button-right:lang(ja):active:hover {
+  background: url("/images/flashpoi/active_bubble_ja_bottom_right_flashpoi.svg");
+}
+/* End of Bubble Buttons */
+
+
+/* Button Layout */
+.theme-flashpoi #main-section {
+  container-name: toolbar;
+  container-type: inline-size;
+}
+
+@container toolbar (width >= 520px) {
+  .theme-flashpoi #toolbar {
+    display: grid;
+    grid-template-rows: min-content min-content;
+    grid-template-columns: 1fr min-content min-content min-content min-content min-content;
+    
+    grid-template-areas:
+      "textinput textinput volume1 volume2 movement bubble"
+      "rulalist  send      .       .       options  logout";
+    
+    overflow: visible;
+    
+    box-sizing: border-box;
+    min-height: 123px;
+  }
+  
+  .theme-flashpoi #toolbar-text-input {
+    display: contents;
+  }
+  
+  .theme-flashpoi #toolbar-buttons {
+    display: contents;
+  }
+  
+  .theme-flashpoi #input-textbox {
+    grid-area: textinput;
+    min-height: 71px;
+    height: 71px;
+    margin-left: -1px;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  
+  .theme-flashpoi #send-button {
+    grid-area: send;
+  }
+  
+  .theme-flashpoi .tooltip-volume-section {
+    grid-area: volume2;
+    
+    box-sizing: border-box;
+    position: relative;
+    transform: translateY(13px);
+    min-height: 68px;
+    max-height: 68px;
+    height: 68px;
+  }
+  .theme-flashpoi .tooltip-volume-section:first-of-type {
+    grid-area: volume1;
+    margin-left: 8px;
+  }
+  
+  .theme-flashpoi #toolbar .tooltip-section .ui-slider {
+    margin: 0 0;
+  }
+  
+  /* Movement buttons */
+  .theme-flashpoi .tooltip-section:has(#btn-move-down) {
+    grid-area: movement;
+    margin-right: 51px;
+    margin-left: -4px;
+    top: -5px;
+    margin-bottom: -15px; /* arbitrary big number to stop it from widening the row */
+  }
+  
+  /* Bubble buttons */
+  .theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) {
+    grid-area: bubble;
+  }
+  .theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) {
+    margin-right: 4px;
+  }
+  .theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)):lang(ja) {
+    margin-right: 2px;
+    margin-left: 5px; /* left margin compensates for 3px narrower width and 2px smaller right margin*/
+  }
+  
+  /* #rula and #list buttons */
+  .theme-flashpoi .tooltip-section:has(#btn-rula) {
+    grid-area: rulalist;
+  
+    flex-direction: row;
+    align-items: flex-start;
+    align-content: center;
+    
+    gap: 41px;
+    margin-left: -3px;
+  }
+  .theme-flashpoi .tooltip-section:has(#btn-rula) > button {
+    flex-grow: unset;
+  }
+  
+  /* Options button */
+  .theme-flashpoi .tooltip-section:has(.fa-cogs) {
+    grid-area: options;
+    align-items: start;
+  }
+  .theme-flashpoi #toolbar .tooltip-section:has(.fa-cogs) > button {
+    margin-left: 13px;
+  }
+  
+  /* Logout button */
+  .theme-flashpoi .tooltip-section:has(#logout-button) {
+    grid-area: logout;
+    align-items: end;
+  }
+  
+  .theme-flashpoi #toolbar #send-button,
+  .theme-flashpoi .tooltip-section:has(#btn-rula) > button,
+  .theme-flashpoi  #toolbar .tooltip-section:has(.fa-cogs) > button,
+  .theme-flashpoi .tooltip-section:has(#logout-button) > button {
+    box-sizing: border-box;
+    min-height: 25px;
+    max-height: 25px;
+    min-width: 51px;
+    max-width: 51px;
+    font-size: 14px;
+    padding: 0px;
+    margin-top: 4px;
+    margin-bottom: -1px;
+  }
+  
+  .theme-flashpoi .tooltip-section:has(#logout-button) > button {
+    min-width: 84px;
+    max-width: 84px;
+    margin-top: 3px;
+    margin-bottom: 0px;
+  }
+  
+  .theme-flashpoi #toolbar #send-button:not(:lang(ja)):not(:lang(en)) {
+    max-width: 200px;
+    padding: 0px 2px;
+  }
+  
+  @container toolbar (width < 555px) {
+    .theme-flashpoi .tooltip-section:has(#btn-rula) {
+      gap: 10px;
+    }
+  }
+}
+@container toolbar (width < 520px) {
+  .theme-flashpoi #toolbar {
+    background:
+      url("/images/flashpoi/toolbar_fish_flashpoi.svg") border-box bottom 17px right 40%,
+      linear-gradient(calc(90deg - 3.5deg), #fff7d7 13.725490196078432%, #63d7f8 80.3921568627451%) border-box border-box;
+    background-repeat: no-repeat;
+    
+    padding-bottom: 3px;
+  }
+  
+  .theme-flashpoi .tooltip-section:has(#btn-move-down) {
+    margin-top: 2px;
+    margin-right: 5px;
+    margin-left: 5px;
+    margin-bottom: 0;
+  }
+  
+  .theme-flashpoi .tooltip-section:has(.non-wrappable-buttons):not(:has(#btn-move-down)) {
+    margin-top: 9px;
+    margin-right: 7px;
+  }
+  
+  .theme-flashpoi #input-textbox {
+    min-height: 30px;
+  }
+  
+  .theme-flashpoi #toolbar .tooltip-volume-section::before {
+    bottom: 0px;
+  }
+  .theme-flashpoi #toolbar .tooltip-volume-section .ui-slider {
+    margin: 5px 0;
+    height: 60px;
+  }
+  
+  .theme-flashpoi .tooltip-section:has(> #logout-button) > button::before {
+    width: 50px;
+    background-size: 100% auto !important;
+  }
+}
+/* End of Button Layout */
+
+
+
+/* Login Page */
+.theme-flashpoi #login-page header {
+  margin-left: 155px;
+}
+
+.theme-flashpoi #login-form {
+  box-sizing: border-box;
+  position: relative;
+  border: 1px solid black;
+  /* box-shadow: inset 0 0 0 1px #0002; /* Not sure if this is a good idea. */
+  background-color: #f9c3a2;
+  background:
+    url("/images/flashpoi/login_fish_flashpoi.svg") border-box top left,
+    /*url("/images/flashpoi/login_gradient_flashpoi.svg") border-box top left / 100% 100%, /* Original Gikopoi asset, below gradients are almost identical and far more space efficient. */
+    radial-gradient(ellipse 306px 304px at top 101px left 84px, transparent 49.7%, #d8deea 50%, transparent 50.3%) border-box 0px 0px / 100% no-repeat,
+    radial-gradient(ellipse 227px 224px at bottom 90px right 56px, transparent 49.6%, #d8deea 50%, transparent 50.5%) border-box 0px 0px / 100% no-repeat,
+    radial-gradient(ellipse 433.2px 593.48px at top 50px left 68px, #a3bdf3, 28%, #f9c4a2 55%) border-box 0px 0px / 100% no-repeat;
+    /* radial-gradient(ellipse 120% 148% at top 50px left 68px, #a3bdf3, 28%, #f9c4a2 55%) border-box 0px 0px / 100% no-repeat; */
+  width: 361px;
+  height: 401px;
+  scrollbar-width: thin;
+  padding-top: 44px;
+  padding-left: 25px;
+  margin-left: 143px;
+  margin-bottom: 35px;
+  
+  z-index: 1;
+}
+
+.theme-flashpoi #login-form label {
+  /*width: calc(100% - 3px);*/
+  color: white;
+  font-weight: normal;
+  font-size: 20px;
+  text-transform: capitalize;
+  padding-left: 1px; /* to position User Name text correctly*/
+}
+
+.theme-flashpoi #login-form > div  {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* This is a bit of a hack. */
+.theme-flashpoi #character-selection:before {
+  position: absolute;
+  content:"Character:";
+  font-weight: bold;
+  transform: translate(-1px, -29px);
+  color: white;
+  font-weight: normal;
+  font-size: 20px;
+}
+.theme-flashpoi #character-selection:lang(ja):before {
+  content:"Character：";
+}
+
+.theme-flashpoi #character-selection {
+  box-sizing: border-box;
+  border: 1px solid #919999;
+  border-bottom: 1px solid #d7d6d3;
+  border-top-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: white;
+  margin-top: 95px;
+  margin-bottom: 12px;
+  overflow-y: visible;
+  width: 315px;
+  box-shadow: inset 0 0 0 1px #d2d8d8;
+  /*scrollbar-width: thin;*/
+  margin-left: 1px;
+  margin-right: auto;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+
+.theme-flashpoi #character-selection label {
+  box-sizing: border-box;
+  border: 1px solid #b2b2ff;
+  min-height: 55px;
+  min-width: 53px;
+  max-height: 55px;
+  max-width: 53px;
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.theme-flashpoi .character-selected {
+  background-color: blue;
+  outline: solid 0px transparent !important;
+}
+
+/* I wrote this while running the experimental-poipoi userscript and didn't realize normal gikopoipoi lacks the room selector there. Whoops. */
+/* Should probably be removed. */
+.theme-flashpoi #login-form select {
+  display: block;
+  position: absolute;
+  bottom: -30px;
+  left: -20px;
+}
+
+.theme-flashpoi #login-form #login-button {
+  box-sizing: border-box;
+  float: right;
+  color: #999999;
+  padding: 5px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-weight: bold;
+  min-height: 26px;
+  max-height: 26px;
+  min-width: 66px;
+  max-width: 66px;
+  margin-right: 22px;
+}
+
+.theme-flashpoi #login-form #area-selection {
+  box-sizing: border-box;
+  position: absolute;
+  flex-direction: column;
+  gap: 5px;
+  bottom: 33px;
+  left: 24px;
+  min-width: 10px;
+  max-width: 200px;
+}
+
+.theme-flashpoi #login-form #area-selection label {
+  font-size: 16px;
+  width: auto;
+  text-transform: none;
+  flex: 1;
+}
+
+.theme-flashpoi #login-form #area-selection input[type=radio] {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 6px;
+  box-shadow: 0 0 0 2px black;
+  background-color: white;
+}
+
+.theme-flashpoi #login-form #area-selection input[type=radio]:checked {
+  background: url("/images/flashpoi/checkmark_flashpoi.svg") no-repeat border-box center center;
+  background-size: 10px auto;
+  background-color: white;
+}
+
+.theme-flashpoi input[type=radio]:focus {
+}
+
+.theme-flashpoi #login-form #username-textbox {
+  box-sizing: border-box;
+  display: block;
+  border: 1px solid black;
+  border-radius: 0;
+  background-color: white;
+  font-size: 17px;
+  width: 316px;
+  height: 23px;
+  margin-top: 3px;
+  margin-left: 0px;
+  margin-right: auto;
+  font-family: IPAMonaPGothic,'IPA モナー Pゴシック',Monapo,Mona,'MS PGothic','ＭＳ Ｐゴシック',submona,sans-serif;
+  font-size: 12px;
+}
+
+/* Password field, normally hidden. Displays with Ctrl+Shift+9 */
+.theme-flashpoi #login-form > input[type=text] {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid black;
+  border-radius: 0;
+  width: 100px;
+  top: 11px;
+  right: 18px;
+  height: 22px;
+  width: 97px;
+  font-family: IPAMonaPGothic,'IPA モナー Pゴシック',Monapo,Mona,'MS PGothic','ＭＳ Ｐゴシック',submona,sans-serif;
+  font-size: 12px;
+}
+
+/*.theme-flashpoi #login-form #username-textbox::selection,
+.theme-flashpoi #login-form > input[type=text]::selection,*/
+.theme-flashpoi #login-form *::selection {
+  color: white;
+  background: black;
+}
+.theme-flashpoi #login-form #username-textbox:focus,
+.theme-flashpoi #login-form > input[type=text]:focus {
+  outline: none !important;
+}
+
+.theme-flashpoi #login-footer > div > div:first-child {
+  color: #0000FF;
+  font-family: IPAMonaPGothic,'IPA モナー Pゴシック',Monapo,Mona,'MS PGothic','ＭＳ Ｐゴシック',submona,sans-serif;
+  font-size: 13px;
+  padding-left: 143px;
+}
+.theme-flashpoi #login-footer > div > div:first-child::before {
+  content: "※";
+}
+
+/* Half-assed attempt at making it a little responsive. */
+@media screen and (max-width: 525px) {
+  .theme-flashpoi #login-page header {
+    margin-left: 22px;
+  }
+  .theme-flashpoi #login-form {
+    margin-left: 10px;
+    width: min(95%, 361px);
+  }
+  .theme-flashpoi #login-footer > div > div:first-child {
+    padding-left: 10px;
+  }
+  .theme-flashpoi #login-form #username-textbox {
+    width: min(95%, 316px);
+  }
+  .theme-flashpoi #character-selection {
+    width: min(95%, 315px);
+  }
+}
+@media screen and (max-width: 350px) {
+  .theme-flashpoi #login-form {
+    height: 441px;
+    margin-left: -5px;
+    margin-right: -5px;
+    width: 100vw;
+    max-width: calc(100% + 10px);
+  }
+  .theme-flashpoi #login-form #area-selection {
+    /*min-width: 15px;
+    max-width: min(40%, 200px);*/
+  }
+}
+@media screen and (max-width: 210px) {
+  .theme-flashpoi #login-form {
+    height: 481px;
+  }
+}
+@media screen and (max-width: 155px) {
+  .theme-flashpoi #login-form {
+    height: 521px;
+  }
+}
+@media screen and (max-width: 145px) {
+  .theme-flashpoi #login-form {
+    height: 601px;
+  }
+  .theme-flashpoi #login-form #login-button {
+    margin-right: 5px;
+  }
+}
+/* End of Login Page */
+
+
+
+/* Logout Page */
+.theme-flashpoi #logged-out-page {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: auto;
+  max-width: 361px;
+  width: 90%;
+  height: 217px;
+  font-size: 16px;
+  border: 1px solid black;
+  background: url("/images/flashpoi/logout_for_flashpoi.svg") padding-box top left / cover,
+    radial-gradient(circle at bottom 0px right 60px, #a3bdf3 0%, #f9c4a2 95%) padding-box;
+  color: white;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 15px 21px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding-bottom: 17px;
+  padding-left: min(40%, 160px);
+}
+.theme-flashpoi #logged-out-page:lang(ja) {
+  background: url("/images/flashpoi/logout_gen_flashpoi.svg") padding-box top left / cover,
+    radial-gradient(circle at bottom 0px right 60px, #a3bdf3 0%, #f9c4a2 95%) padding-box;
+}
+
+.theme-flashpoi #logged-out-page img {
+  position: absolute;
+  height: 40px;
+  bottom: 20px;
+  left: 65px;
+  user-select: none;
+}
+.theme-flashpoi #logged-out-page:has(img:active)::before {
+  content: "Hello there!";
+  position: absolute;
+  top: 5px;
+  left: 5px;
+}
+/* I couldn't think of anything good for the link colors. */
+.theme-flashpoi #logged-out-page a:link,
+.theme-flashpoi #logged-out-page a:visited {
+  color: blue;
+}
+.theme-flashpoi #logged-out-page a:hover {
+  color: #1e7f2d;
+  text-shadow: 0 0 4px #89cc73;
+}
+.theme-flashpoi #logged-out-page a:active {
+  color: #e6ffdb;
+  text-shadow: 0 0 4px #b6e9a1;
+}
+/* End of Logout Page*/
+
+
+
+/* Popups and other UI */
+.theme-flashpoi .popup-overlay {
+  background: transparent;
+}
+
+/* This might help with Chrome rendering? */
+.theme-flashpoi .popup {
+  transform: translate(round(nearest, -50%, 1px), round(nearest, -50%, 1px));
+}
+
+.theme-flashpoi .popup {
+  outline: none;
+  border: 1px solid #b4bcbc;
+  border-radius: 6px 6px 0 0;
+  box-shadow: 
+    0 -1px 0 0 #dadede inset,
+    0 0 0 1px #eceeee inset,
+    0 1px 3px 4px #00000025;
+}
+
+.theme-flashpoi .popup:focus-visible,
+.theme-flashpoi #dialog-popup {
+  outline: 1px solid #adec93;
+  outline-offset: -1px;
+}
+
+.theme-flashpoi #dialog-popup {
+  border-radius: 6px;
+}
+
+.theme-flashpoi .popup-titlebar,
+.theme-flashpoi #dialog-popup:not(:has(.popup-titlebar))::before /* Logout and clear chatlog popup */ {
+  box-shadow: inset 0 1px white,
+    0 0 1px 1px #dee0e0;
+  border-bottom: 1px solid #c4cccc;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.0) 0%, rgba(255, 255, 255, 0.7529412) 49.01960784313725%, rgba(255, 255, 255, 0.0) 100%),
+    linear-gradient(to top, #f7f7f7 43.529411764705884%, #e6e6e6 100%);
+}
+
+.theme-flashpoi .popup-titlebar .popup-title,
+.theme-flashpoi #dialog-popup:not(:has(.popup-titlebar))::before /* Logout and clear chatlog popup */ {
+  font-size: 16px;
+  font-weight: bold;
+  color: #0b333c;
+}
+
+/* Logout and clear chatlog popup header */
+.theme-flashpoi #dialog-popup:not(:has(.popup-titlebar))::before {
+  content: "Warning";
+  display: block;
+  padding: 10px;
+}
+.theme-flashpoi #dialog-popup:not(:has(.popup-titlebar)):lang(ja)::before {
+  content: "警告";
+}
+
+.theme-flashpoi .popup .popup-content {
+  border: 2px solid #b3bbbb;
+  border-top: 1px solid #6f7777;
+  border-bottom: 1px solid #cacaca;
+  box-shadow: inset 0 -1px 0 #d5dddd,
+    0 1px 0 #d5dddd55,
+    0 -1px 0 #dbdddd;
+  color: #0b333c;
+  margin: 8px 6px 0px 6px;
+}
+
+.theme-flashpoi .popup .popup-content:focus-visible {
+  outline: 2px solid #52f01199;
+}
+
+.theme-flashpoi .popup-titlebar .popup-title:not(:lang(ja)),
+.theme-flashpoi #dialog-popup:not(:has(.popup-titlebar)):not(:lang(ja))::before, /* Logout and clear chatlog popup */
+.theme-flashpoi .popup .popup-content:not(:lang(ja)) {
+  font-family: "Arial", sans-serif;
+}
+
+.theme-flashpoi #dialog-popup .popup-content {
+  border: none;
+  box-shadow: none;
+  margin: 2px 5px 2px 5px;
+}
+
+.theme-flashpoi .popup-header {
+  margin: 10px;
+  font-size: 15px;
+  font-weight: bold;
+}
+
+/* General table layout stuff */
+.theme-flashpoi .popup .popup-content .popup-table {
+  border: 1px solid #d5dddd;
+  border-top: 1px solid #c4cccc;
+  border-right: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.theme-flashpoi #user-list-popup thead tr th {
+  border-bottom: 1px solid #000000;
+  box-sizing: border-box;
+  height: 26px;
+}
+
+.theme-flashpoi #rula-popup .popup-table td, 
+.theme-flashpoi #rula-popup .popup-table th {
+  box-sizing: border-box;
+  height: 26px;
+}
+
+.theme-flashpoi .popup tbody tr td {
+  border-right: 1px solid #666666;
+}
+
+.theme-flashpoi .popup tbody tr td:last-of-type,
+.theme-flashpoi #user-list-popup tbody tr td {
+  border-right: 0;
+}
+
+.theme-flashpoi .popup thead tr th {
+  position: relative;
+  border-bottom: 1px solid #fdfdfd;
+  border-right: 1px solid transparent;
+}
+
+.theme-flashpoi .popup-selectable-table tr:first-of-type td
+{
+  border-top: 1px solid #000000;
+}
+
+.theme-flashpoi .popup thead tr th:not(:last-of-type) {
+  position: relative;
+}
+
+.theme-flashpoi .popup thead tr th:not(:last-of-type):after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 100%;
+  border-right: 1px solid #666666;
+}
+
+/* thead background, hover, and active */
+.theme-flashpoi .popup thead tr th {
+  background: linear-gradient(#cccccc,#cccccc) no-repeat right / 1px,
+    linear-gradient(to bottom, #eaeaea, 40%, #fdfdfd);
+  background-position-x: calc(100% - 2px), 0;
+  font-family: sans-serif;
+  font-weight: bold;
+  color: #0b333c;
+}
+
+.theme-flashpoi .popup thead tr th:last-of-type {
+	background: linear-gradient(to bottom, #eaeaea, 40%, #fdfdfd);
+}
+
+.theme-flashpoi .popup thead tr th:hover {
+  background:
+    linear-gradient(#cdffc155,#cdffc155) no-repeat left / calc(100% - 4px),
+    linear-gradient(#cccccc,#cccccc) no-repeat right /1px,
+    linear-gradient(to bottom, #eaeaea, 40%, #fdfdfd);
+  background-position-x: 0, calc(100% - 2px), 0;
+}
+
+.theme-flashpoi .popup thead tr th:last-of-type:hover{
+  background:
+    linear-gradient(#cdffc155,#cdffc155) no-repeat left / calc(100% - 1px),
+    linear-gradient(to bottom, #eaeaea, 40%, #fdfdfd);
+}
+
+.theme-flashpoi .popup thead tr th:active {
+  background:
+    linear-gradient(#cdffc1,#cdffc1) no-repeat left / calc(100% - 4px),
+    linear-gradient(#cccccc,#cccccc) no-repeat right /1px,
+    linear-gradient(to bottom, #eaeaea, 40%, #fdfdfd);
+  background-position-x: 0, calc(100% - 2px), 0;
+  /* The table header text on Gikopoi would move like this when pressed. The HTML markup makes it hard to replicate with padding, so I'm using text shadow. */
+  /* These pixel offsets sadly probably do not match the real Gikopoi, with the servers down I can no longer check. */
+  color: transparent;
+  text-shadow: 5px 3px 0 #0b333c;
+}
+
+.theme-flashpoi .popup thead tr th:last-of-type:active{
+  background:
+    linear-gradient(#cdffc1,#cdffc1) no-repeat left / calc(100% - 1px),
+    linear-gradient(to bottom, #eaeaea, 40%, #fdfdfd);
+}
+
+/* Hover effects */
+.theme-flashpoi .popup-selectable-table tr:hover td
+{
+  background: #e3ffd6 border-box;
+  color: #2b333c;
+  cursor: pointer;
+}
+
+/* Creates a little gap on the left. */
+/* If you look carefully, the original Gikopoi's #rula menu looked similar */
+.theme-flashpoi .popup-selectable-table tr:hover td:first-of-type
+{
+  background: linear-gradient(#e3ffd6,#e3ffd6) no-repeat right / calc(100% - 1px);
+  cursor: pointer;
+}
+
+/* Transition animation on press */
+.theme-flashpoi .popup tbody tr td {
+  position: relative;
+  isolation: isolate;
+}
+
+.theme-flashpoi .popup tbody tr td::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  top: 40%;
+  bottom: 40%;
+
+  background-color: transparent;
+
+  transition:
+    top 200ms linear,
+    bottom 200ms linear;
+
+  pointer-events: none;
+}
+
+.theme-flashpoi .popup tbody .popup-row-is-selected td {
+  color: #005f33;
+  background: transparent !important;
+}
+
+.theme-flashpoi .popup tbody .popup-row-is-selected td::before {
+  top: 0;
+  bottom: 0;
+  background-color: #cdffc1;
+}
+
+/* Slight horizontal offset for first cell */
+.theme-flashpoi .popup tbody .popup-row-is-selected td:first-of-type::before {
+  left: 1px;
+}
+
+/* Popup and stream buttons */
+.theme-flashpoi .popup button,
+.theme-flashpoi .stream-buttons > button,
+.theme-flashpoi .slot-wrapper button {
+  min-height: 29px;
+  max-height: 29px;
+  padding: 0 15px;
+  font-family: sans-serif;
+  font-size: 16px;
+  color: #0b333c;
+  border: 1px solid #919999;
+  border-radius: 7.5px;
+  background-color: #f7f7f7;
+  box-shadow: /*0 0 0 0.1px #919999,*/
+    inset 0 0 0 0.3px #919999,
+    inset 0 0 0 1px #91999933,
+    inset 0 0 0 2px #f7f7f7,
+    inset 0 0 0 3.5px #d2dada,
+    inset 0 2px 0 3px white;
+}
+
+.theme-flashpoi .popup button:hover,
+.theme-flashpoi .stream-buttons > button:hover,
+.theme-flashpoi .slot-wrapper button:hover,
+.theme-flashpoi .stream-buttons > button.red-button:hover,
+.theme-flashpoi .slot-wrapper button.red-button:hover,
+.theme-flashpoi .slot-wrapper button.slot-button-highlight:hover {
+  border: 1px solid #89cc73;
+  background-color: #f8f8f8;
+  box-shadow: /*0 0 0 0.1px #89cc73,*/
+    inset 0 0 0 0.4px #89cc73,
+    inset 0 0 0 1px #89cc7333,
+    inset 0 0 0 2px #ffffff,
+    inset 0 0 0 3.3px #adec93,
+    inset 0 2px 0 3px white;
+}
+
+.theme-flashpoi .popup button:active,
+.theme-flashpoi .stream-buttons > button:active,
+.theme-flashpoi .slot-wrapper button:active,
+.theme-flashpoi .stream-buttons > button.red-button:active,
+.theme-flashpoi .slot-wrapper button.red-button:active,
+.theme-flashpoi .slot-wrapper button.slot-button-highlight:active {
+  border: 1px solid #8ac27a;
+  background-color: #e6ffdb;
+  box-shadow: /*0 0 0 0.1px #8ac27a,*/
+    inset 0 0 0 0.3px #8ac27a,
+    inset 0 0 0 1px #8ac27a33,
+    inset 0 0 0 2px #a5fe80,
+    inset 0 0 0 3.3px #b6e9a1,
+    inset 0 2px 0 3px white;
+}
+
+.theme-flashpoi .popup button:focus-visible:not(:active):not(:hover),
+.theme-flashpoi .stream-buttons > button:focus-visible:not(:active):not(:hover),
+.theme-flashpoi .slot-wrapper button:focus-visible:not(:active):not(:hover),
+.theme-flashpoi .stream-buttons > button.red-button:focus-visible:not(:active):not(:hover),
+.theme-flashpoi .slot-wrapper button.red-button:focus-visible:not(:active):not(:hover),
+.theme-flashpoi .slot-wrapper button.slot-button-highlight:focus-visible:not(:active):not(:hover) {
+  border: 1px solid #84e55f;
+  background-color: #f8f8f8;
+  box-shadow: /*0 0 0 0.1px #84e55f,*/
+    inset 0 0 0 0.3px #84e55f,
+    inset 0 0 0 1px #84e55f33,
+    inset 0 0 0 2px #ecfbe6,
+    inset 0 0 0 3.3px #97f670,
+    inset 0 2px 0 3px white;
+}
+.theme-flashpoi .popup button:focus-visible,
+.theme-flashpoi .stream-buttons > button:focus-visible,
+.theme-flashpoi .slot-wrapper button:focus-visible,
+.theme-flashpoi .stream-buttons > button.red-button:focus-visible,
+.theme-flashpoi .slot-wrapper button.red-button:focus-visible,
+.theme-flashpoi .slot-wrapper button.slot-button-highlight:focus-visible {
+  outline: none;
+}
+
+.theme-flashpoi .stream-buttons > button,
+.theme-flashpoi .slot-wrapper button {
+  min-height: 28px;
+  max-height: 28px;
+  font-size: 14px;
+  padding: 0 10px;
+}
+
+.theme-flashpoi .stream-buttons > button.red-button,
+.theme-flashpoi .slot-wrapper button.red-button,
+.theme-flashpoi .slot-wrapper button.slot-button-highlight {
+  color: #cc0000;
+  border: 1px solid #b5908a;
+  background-color: #f8f8f8;
+  box-shadow: /*0 0 0 0.1px #b5908a,*/
+    inset 0 0 0 0.4px #b5908a,
+    inset 0 0 0 1px #b5908a33,
+    inset 0 0 0 2px #f7f7f7,
+    inset 0 0 0 3.3px #d5aeaa,
+    inset 0 2px 0 3px white;
+}
+
+/*.theme-flashpoi #video-streams {
+  min-width: 225px;
+}*/
+.theme-flashpoi .stream-buttons {
+  width: 225px;
+  /*background-color: red;*/
+}
+
+.theme-flashpoi .popup .popup-buttons {
+  margin: 0;
+  margin-right: 21px;
+  /*margin-bottom: 9px;*/
+  margin-top: 8px;
+}
+
+.theme-flashpoi .popup .popup-buttons button {
+  margin: 0;
+  padding: 0;
+  margin-bottom: 9px;
+  margin-left: 12px;
+  width: 136px;
+}
+
+.theme-flashpoi #user-list-popup button {
+  margin-left: 10px;
+}
+
+.theme-flashpoi #rula-popup button {
+  margin-left: 12px;
+}
+
+.theme-flashpoi #dialog-popup .popup-buttons {
+  margin: 0 5px 2px 5px;
+  text-align: center;
+}
+
+.theme-flashpoi #dialog-popup button {
+  width: unset;
+  padding: 0 15px;
+}
+
+/* Centering the user list buttons */
+.theme-flashpoi #user-list-popup td {
+    align-items: center;
+}
+
+/* Misc. UI elements */
+.theme-flashpoi select:not([multiple]) {
+  box-sizing: border-box;
+  height: 22px;
+  padding-right: 40px;
+  padding-left: 7px;
+  appearance: none;
+  border: 0px solid transparent;
+  border-radius: 5px;
+  background-color: white;
+  background:
+    url("/images/flashpoi/select_arrow_flashpoi.svg") right / auto 100% no-repeat,
+    url("/images/flashpoi/select_border_left_flashpoi.svg") left / auto 100% no-repeat,
+    url("/images/flashpoi/select_border_middle_flashpoi.svg") center / calc(100% - 35px) 100% no-repeat,
+    white;
+  /*font-family: IPAMonaPGothic,'IPA モナー Pゴシック',Monapo,Mona,'MS PGothic','ＭＳ Ｐゴシック',submona,sans-serif;
+  font-size: 14px;*/
+  color: #0b333c;
+}
+.theme-flashpoi select:not([multiple]):hover,
+.theme-flashpoi select:not([multiple]):focus-visible {
+  background:
+    url("/images/flashpoi/select_arrow_hover_flashpoi.svg") right / auto 100% no-repeat,
+    url("/images/flashpoi/select_border_left_green_flashpoi.svg") left / auto 100% no-repeat,
+    url("/images/flashpoi/select_border_middle_green_flashpoi.svg") center / calc(100% - 35px) 100% no-repeat,
+    white;
+  outline: none;
+}
+.theme-flashpoi select:not([multiple]):active {
+  background:
+    url("/images/flashpoi/select_arrow_active_flashpoi.svg") right / auto 100% no-repeat,
+    url("/images/flashpoi/select_border_left_green_flashpoi.svg") left / auto 100% no-repeat,
+    url("/images/flashpoi/select_border_middle_green_flashpoi.svg") center / calc(100% - 35px) 100% no-repeat,
+    white;
+}
+
+.theme-flashpoi .popup select {
+  margin-left: 5px;
+}
+
+.theme-flashpoi input[type=range]:not(.input-knob) {
+  box-sizing: border-box;
+  height: 4px;
+  background: linear-gradient(#f4fafa 50%, #e3e5e5 50%);
+  border: 1px solid #535353;
+  border-color: #535353 #a5abab #a5abab #535353;
+  /*box-shadow: 0 1px #d8dadae6;*/
+  box-shadow: 0 1px #dcdede;
+}
+
+.theme-flashpoi input[type=range]:not(.input-knob)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 14px;
+  border: none;
+  border-radius: 0px;
+  cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' width='130' height='130'%3E%3ClinearGradient id='grad1' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%23c8cccc' /%3E%3Cstop offset='1' stop-color='%23555555' /%3E%3C/linearGradient%3E%3ClinearGradient id='grad2' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='30%' stop-color='%23f7f7f7' /%3E%3Cstop offset='1' stop-color='%23e7e7e7' /%3E%3C/linearGradient%3E%3Cpath d='M4 54 Q2 58 14 62 L50 62 Q62 58 60 54 L40 10 Q36 4 32 2 Q28 4 24 10 Z' stroke='url(%23grad1)' stroke-width='6' fill='url(%23grad2)' stroke-linecap='round' /%3E%3C/svg%3E") no-repeat border-box center / 100% auto, transparent;
+
+}
+.theme-flashpoi input[type=range]:not(.input-knob)::-webkit-slider-thumb:hover {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' width='130' height='130'%3E%3ClinearGradient id='grad1' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%238cec8c' /%3E%3Cstop offset='1' stop-color='%2354ab54' /%3E%3C/linearGradient%3E%3ClinearGradient id='grad2' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='30%' stop-color='%23fbfefb' /%3E%3Cstop offset='1' stop-color='%23f8fcf8' /%3E%3C/linearGradient%3E%3Cpath d='M4 54 Q2 58 14 62 L50 62 Q62 58 60 54 L40 10 Q36 4 32 2 Q28 4 24 10 Z' stroke='url(%23grad1)' stroke-width='7' fill='url(%23grad2)' stroke-linecap='round' /%3E%3C/svg%3E") no-repeat border-box center / 100% auto, transparent;
+}
+.theme-flashpoi input[type=range]:not(.input-knob)::-webkit-slider-thumb:active {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' width='130' height='130'%3E%3ClinearGradient id='grad1' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%23b1f48c' /%3E%3Cstop offset='1' stop-color='%2382df5a' /%3E%3C/linearGradient%3E%3ClinearGradient id='grad2' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='30%' stop-color='%23e7ffce' /%3E%3Cstop offset='1' stop-color='%23c7ffae' /%3E%3C/linearGradient%3E%3Cpath d='M4 54 Q2 58 14 62 L50 62 Q62 58 60 54 L40 10 Q36 4 32 2 Q28 4 24 10 Z' stroke='url(%23grad1)' stroke-width='8' fill='url(%23grad2)' stroke-linecap='round' /%3E%3C/svg%3E") no-repeat border-box center / 100% auto, transparent;
+}
+.theme-flashpoi input[type=range]:not(.input-knob)::-moz-range-thumb {
+  width: 13px;
+  height: 14px;
+  border: none;
+  border-radius: 0px;
+  cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1.5 64 67.5' width='130' height='130'%3E%3ClinearGradient id='grad1' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%23c8cccc' /%3E%3Cstop offset='1' stop-color='%23555555' /%3E%3C/linearGradient%3E%3ClinearGradient id='grad2' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='30%' stop-color='%23f7f7f7' /%3E%3Cstop offset='1' stop-color='%23e7e7e7' /%3E%3C/linearGradient%3E%3Cpath d='M4 54 Q2 58 14 62 L50 62 Q62 58 60 54 L40 10 Q36 4 32 2 Q28 4 24 10 Z' stroke='url(%23grad1)' stroke-width='6' fill='url(%23grad2)' stroke-linecap='round' /%3E%3C/svg%3E") no-repeat border-box center / 100% auto, transparent;
+}
+.theme-flashpoi input[type=range]:not(.input-knob)::-moz-range-thumb:hover {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1.5 64 67.5' width='130' height='130'%3E%3ClinearGradient id='grad1' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%238cec8c' /%3E%3Cstop offset='1' stop-color='%2354ab54' /%3E%3C/linearGradient%3E%3ClinearGradient id='grad2' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='30%' stop-color='%23fbfefb' /%3E%3Cstop offset='1' stop-color='%23f8fcf8' /%3E%3C/linearGradient%3E%3Cpath d='M4 54 Q2 58 14 62 L50 62 Q62 58 60 54 L40 10 Q36 4 32 2 Q28 4 24 10 Z' stroke='url(%23grad1)' stroke-width='7' fill='url(%23grad2)' stroke-linecap='round' /%3E%3C/svg%3E") no-repeat border-box center / 100% auto, transparent;
+}
+.theme-flashpoi input[type=range]:not(.input-knob)::-moz-range-thumb:active {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1.5 64 67.5' width='130' height='130'%3E%3ClinearGradient id='grad1' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='0' stop-color='%23b1f48c' /%3E%3Cstop offset='1' stop-color='%2382df5a' /%3E%3C/linearGradient%3E%3ClinearGradient id='grad2' x1='0' x2='0' y1='0' y2='1'%3E%3Cstop offset='30%' stop-color='%23e7ffce' /%3E%3Cstop offset='1' stop-color='%23c7ffae' /%3E%3C/linearGradient%3E%3Cpath d='M4 54 Q2 58 14 62 L50 62 Q62 58 60 54 L40 10 Q36 4 32 2 Q28 4 24 10 Z' stroke='url(%23grad1)' stroke-width='8' fill='url(%23grad2)' stroke-linecap='round' /%3E%3C/svg%3E") no-repeat border-box center / 100% auto, transparent;
+}
+.theme-flashpoi input[type=range]:not(.input-knob):focus-visible {
+  outline: 2px solid #52f01199;
+  outline-offset: 1px;
+}
+
+.theme-flashpoi .audio-stream-controls-container.listener-connected input[type=range]:not(.input-knob) {
+  overflow: hidden;
+  box-sizing: border-box;
+  height: 6px;
+  background: none;
+  border: 1px solid #ffffff;
+  border-radius: 0;
+  cursor: pointer;
+  box-shadow: none;
+}
+.theme-flashpoi .audio-stream-controls-container.listener-connected input[type=range]:not(.input-knob)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1px;
+  height: 6px;
+  background: #0000;
+  border: none;
+  border-radius: 0px;
+  border-image: conic-gradient(#a5cbfb 0 0) fill 0//0 0 0 100vw;
+}
+.theme-flashpoi .audio-stream-controls-container.listener-connected input[type=range]:not(.input-knob)::-moz-range-thumb {
+  width: 1px;
+  height: 6px;
+  background: #0000;
+  border: none;
+  border-radius: 0px;
+  border-image: conic-gradient(#a5cbfb 0 0) fill 0//0 0 0 100vw;
+}
+.theme-flashpoi .audio-stream-controls-container.listener-connected input[type=range]:not(.input-knob):focus-visible {
+  outline: 2px solid #ffff00;
+  outline-offset: 2px;
+}
+
+.theme-flashpoi .popup label {
+  vertical-align: middle;
+}
+.theme-flashpoi input[type=checkbox] {
+  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  border: 2px solid;
+  border-color: #c2c2c2 #707070 #707070 #c2c2c2;
+  height: 16px;
+  width: 16px;
+  margin: 0;
+  margin-right: 8px;
+  /*margin-bottom: 4px;*/
+  vertical-align: middle;
+  background: linear-gradient(to bottom right, #eef1f1 30%, #ffffff 70%) padding-box;
+}
+.theme-flashpoi input[type=checkbox]:hover {
+  border: 2px solid;
+  border-color: #8cec8c #5d9d5d #5d9d5d #8cec8c;
+  background: linear-gradient(to bottom right, #f8fcf8 40%, #fbfefb 70%) padding-box;
+}
+.theme-flashpoi input[type=checkbox]:active {
+  border: 2px solid;
+  border-color: #b1f48c #76a35d #76a35d #b1f48c;
+  background: linear-gradient(to bottom right, #c7ffae 30%, #e7ffce 70%) padding-box;
+}
+.theme-flashpoi input[type=checkbox]:focus {
+  outline: none;
+}
+.theme-flashpoi input[type=checkbox]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 2px 1.5px #a1ff7d;
+}
+.theme-flashpoi input[type=checkbox]:checked::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  width: calc(100% + 3px);
+  height: calc(100% + 4px);
+  background: #2b333b;
+  clip-path: polygon(89% 0, 96% 0, 100% 3%, 100% 9%, 65% 73%, 46% 73%, 27% 41%, 45% 41%, 54% 56%, 58% 56%);
+}
+
+.theme-flashpoi .popup input[type=radio] {
+  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  margin-inline: 8px 5px;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, #eef1f1 30%, #ffffff 90%);
+  background-origin: border-box;
+  background-clip: border-box;
+  vertical-align: top;
+}
+.theme-flashpoi .popup input[type=radio]::before {
+  position: absolute;
+  content: "";
+  width: 4px;
+  height: 4px;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  background-color: #000000;
+}
+.theme-flashpoi .popup input[type=radio]:checked::before {
+  transform: translate(-50%, -50%) scale(1);
+}
+.theme-flashpoi .popup input[type=radio]:hover {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(to bottom, #f8fcf8 40%, #fbfefb 70%) padding-box,
+    linear-gradient(to bottom, #8cec8c, #5d9d5d) border-box;
+}
+.theme-flashpoi .popup input[type=radio]:active {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(to bottom, #c7ffae 30%, #e7ffce 70%) padding-box,
+    linear-gradient(to bottom, #b1f48c, #76a35d) border-box;
+}
+.theme-flashpoi .popup input[type=radio]:focus {
+  outline: none;
+}
+.theme-flashpoi .popup input[type=radio]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 2px 1.5px #a1ff7d;
+}
+
+.theme-flashpoi .popup input[type=text] {
+  margin-left: 3px;
+  border: 1px solid black;
+  border-radius: 0;
+}
+.theme-flashpoi .popup input[type=text]::selection {
+  color: white;
+  background: black;
+}
+.theme-flashpoi .popup input[type=text]:focus-visible {
+  outline: 2px solid #52f01199;
+  outline-offset: 1px;
+}
+
+.theme-flashpoi .stream-is-active:has(.audio-stream-controls-container.listener-connected) .stream-buttons,
+.theme-flashpoi .audio-stream-controls-container.listener-connected {
+  background-color: #3030f0dc;
+  color: white;
+  padding: 5px;
+  padding-right: 0px;
+  width: 225px;
+}
+
+.theme-flashpoi .stream-is-active:has(.audio-stream-controls-container.listener-connected) .stream-buttons {
+  padding-top: 2px;
+}
+
+.theme-flashpoi .audio-stream-controls {
+  padding-top: 2px;
+}
+
+.theme-flashpoi .stream-gain-control {
+  background-color: #2727c3;
+  border-radius: 3px;
+  border: 1px solid white;
+}
+.theme-flashpoi .stream-gain-control button
+{
+  color: white;
+  border-right: 1px solid white;
+}
+.theme-flashpoi .stream-gain-control button:last-child
+{
+  border-right: none;
+}
+
+.theme-flashpoi .input-knob {
+  filter: drop-shadow(0 0 1px white);
+}
+
+.theme-flashpoi div[id^="vu-meter-container"]
+{
+  box-sizing: border-box;
+  border: 1px solid black;
+  border-radius: 1px;
+  background-color: black;
+  height: 4px;
+  width: 219px;
+  margin: 4px 0px 4px 1px;
+  background: linear-gradient(#484848, #757575);
+}
+
+.theme-flashpoi div[id^="vu-meter-bar-"]
+{
+  box-sizing: border-box;
+  border-radius: 1px;
+  height: 4px;
+  width: 0;
+  position: relative;
+  left: -1px;
+}
+
+.theme-flashpoi div[id^="vu-meter-bar-primary-"]
+{
+  z-index: 2;
+  top: -1px;
+}
+
+.theme-flashpoi div[id^="vu-meter-bar-primary-"].outbound-vu-meter-bar
+{
+  border: 1px solid #ff5a46;
+  background: linear-gradient(#ffccc6, #ff5a46);
+  box-shadow: 0 0 2px 1px #ff5a46cc;
+}
+
+.theme-flashpoi div[id^="vu-meter-bar-primary-"].inbound-vu-meter-bar
+{
+  border: 1px solid #84ee57;
+  background: linear-gradient(#d9facb, #84ee57);
+  box-shadow: 0 0 2px 1px #84ee57cc;
+}
+
+.theme-flashpoi div[id^="vu-meter-bar-secondary-"]
+{
+  z-index: 1;
+  top: -5px;
+}
+
+.theme-flashpoi div[id^="vu-meter-bar-secondary-"].outbound-vu-meter-bar
+{
+  background-color: darkred;
+  border: 1px solid #dc402d;
+  background: linear-gradient(#e2a29b, #dc402d);
+  box-shadow: 0 0 1px 0px #dc402dcc;
+}
+
+.theme-flashpoi div[id^="vu-meter-bar-secondary-"].inbound-vu-meter-bar
+{
+  background-color: darkgreen;
+  border: 1px solid #74df47;
+  background: linear-gradient(#caebbc, #74df47);
+  box-shadow: 0 0 1px 0px #74df47cc;
+}
+/* End of Popups and UI */
+
+
+

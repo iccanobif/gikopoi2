@@ -104,6 +104,7 @@
         preferences_ui_theme_gikopoi: "Gikopoi",
         preferences_ui_theme_shaddox: "Modalità Shaddox",
         preferences_ui_theme_dark: "Scuro",
+        preferences_ui_theme_flashpoi: "Flashpoi",
         preferences_command_section_visible: "Visualizza pulsanti di comando",
         preferences_move_section_visible: "Visualizza pulsanti di movimento",
         preferences_bubble_section_visible: "Visualizza pulsanti fumetto",

@@ -1,0 +1,10 @@
+<svg height="38px" width="88px" viewBox="-1 -6 88 38" id="svg6" xmlns="http://www.w3.org/2000/svg">
+  <path d="m 84.7,-3.75 q 1.3,1.3 1.3,3.1 v 28.1 q 0,1.8 -1.3,3.05 -1.25,1.25 -3.05,1.3 H 2.75 q -1.8,-0.05 -3.1,-1.35 -1.25,-1.25 -1.25,-3.05 V 0.65 q 0,-1.8 1.25,-3.1 1.3,-1.3 3.1,-1.3 H 81.65 q 1.8,0 3.05,1.25" fill="url(#gradient0)" fill-rule="evenodd" stroke="none" id="path1" style="fill:url(#gradient0)" />
+  <defs id="defs6">
+    <radialGradient cx="0" cy="0" gradientTransform="matrix(2e-4,-0.0213,0.0521,4e-4,42.35,12.4)" gradientUnits="userSpaceOnUse" id="gradient0" r="819.2" spreadMethod="pad">
+      <stop offset="0.0" stop-color="#ffc8c8" id="stop4" />
+      <stop offset="0.11372549019607843" stop-color="#fe0505" id="stop5" />
+      <stop offset="1.0" stop-color="#ffffff" stop-opacity="0.0" id="stop6" />
+    </radialGradient>
+  </defs>
+</svg>

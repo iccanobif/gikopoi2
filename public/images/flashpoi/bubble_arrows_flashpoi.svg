@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   ffdec:objectType="frame"
+   height="54.202389"
+   width="102.35"
+   version="1.1"
+   id="svg23"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns:ffdec="https://www.free-decompiler.com/flash">
+  <g
+     transform="translate(0.5,0.52445)"
+     id="g2">
+    <use
+       ffdec:characterId="2235"
+       height="8"
+       id="msg_pos_up_mc"
+       transform="translate(64.5,16)"
+       width="19"
+       xlink:href="#sprite0" />
+    <use
+       ffdec:characterId="2235"
+       height="8"
+       id="msg_pos_right_mc"
+       transform="matrix(-0.7071,-0.7071,1.0529,-1.0529,76.8771,44.73)"
+       width="19"
+       xlink:href="#sprite0" />
+    <use
+       ffdec:characterId="2235"
+       height="8"
+       id="msg_pos_left_mc"
+       transform="matrix(0.7071,0.7071,-1.0295,1.0295,24.6112,9.0817)"
+       width="19"
+       xlink:href="#sprite0" />
+    <use
+       ffdec:characterId="2235"
+       height="8"
+       id="msg_pos_down_mc"
+       transform="matrix(0.9684,-0.2429,0.3527,1.2324,19.3395,34.8553)"
+       width="19"
+       xlink:href="#sprite0" />
+  </g>
+  <defs
+     id="defs23">
+    <g
+       id="sprite0"
+       transform="translate(0.5,0.5)">
+      <use
+         ffdec:characterId="2108"
+         height="8"
+         transform="translate(-0.5,-0.5)"
+         width="19"
+         xlink:href="#shape0"
+         id="use3" />
+    </g>
+    <g
+       id="shape0"
+       transform="translate(0.5,0.5)">
+      <path
+         d="M 0,7 5,0 H 18 L 0,7"
+         fill="#ffffff"
+         fill-rule="evenodd"
+         stroke="none"
+         id="path3" />
+      <path
+         d="M 0,7 18,0 H 5 Z"
+         fill="none"
+         stroke="#ffffff"
+         stroke-linecap="round"
+         stroke-linejoin="round"
+         stroke-width="1"
+         id="path4" />
+    </g>
+  </defs>
+</svg>

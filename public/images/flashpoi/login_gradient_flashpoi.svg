@@ -1,0 +1,11 @@
+<svg width="25.272" height="28.094" viewBox="0 0 6.686 7.433" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient cx="0" cy="0" gradientTransform="matrix(.286 0 0 .286 71 41.25)" gradientUnits="userSpaceOnUse" id="a" r="819.2" spreadMethod="pad">
+      <stop offset="0" stop-color="#a3bdf3"/>
+      <stop offset="1" stop-color="#f9c4a2"/>
+    </radialGradient>
+    <radialGradient xlink:href="#a" id="b" gradientUnits="userSpaceOnUse" gradientTransform="matrix(.286 0 0 .28616 71 41.137)" cx="0" cy="0" r="819.2" spreadMethod="pad"/>
+  </defs>
+  <path d="M360 159.904v140.128H0V-.136h360v160.04q-25.35-11.457-57-11.457-46.35 0-79.15 24.564-32.8 24.614-32.75 59.433 0 13.208 4.7 24.914 7.7 19.21 28.05 34.47 6.05 4.502 12.55 8.204-6.5-3.702-12.55-8.205-20.35-15.258-28.05-34.469-4.7-11.706-4.7-24.914-.05-34.82 32.75-59.433 32.8-24.564 79.15-24.564 31.65 0 57 11.457M0 171.21q36.85 18.76 84.1 18.76 63.1 0 107.7-33.468 44.55-33.419 44.55-80.745 0-43.925-38.3-75.893 38.3 31.968 38.3 75.893 0 47.326-44.55 80.745-44.6 33.468-107.7 33.468-47.25 0-84.1-18.76" fill="url(#a)" fill-rule="evenodd" style="fill:url(#b);stroke-width:1.00028" transform="matrix(.01852 0 0 .0247 .01 .012)"/>
+  <path d="M360 159.95q-25.35-11.45-57-11.45-46.35 0-79.15 24.55-32.8 24.6-32.75 59.4 0 13.2 4.7 24.9 7.7 19.2 28.05 34.45 6.05 4.5 12.55 8.2M198.05 0q38.3 31.95 38.3 75.85 0 47.3-44.55 80.7Q147.2 190 84.1 190 36.85 190 0 171.25" fill="none" stroke="#d8deea" stroke-linecap="round" stroke-linejoin="round" transform="matrix(.01852 0 0 .0247 .01 .012)"/>
+</svg>
