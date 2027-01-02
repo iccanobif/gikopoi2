@@ -89,7 +89,7 @@ After popup stabilization:
 - [x] onVideoDoubleClick
 - [x] toggleVideoSlotPinStatus
 - [x] playVideo()
-- [ ] getAvatarSpriteForUser() <- TO BE MOVED TO A SHARED UTIL MODULE
+- [x] getAvatarSpriteForUser() (moved to utils.ts, shared with main.ts)
 - [ ] changeStreamVolume()
 - [ ] onPanChanged()
 - [ ] resetPan()

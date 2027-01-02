@@ -83,6 +83,7 @@ import {
     showAlert,
     parseMessageSpoilers,
     getStreamSources,
+    getAvatarSpriteForUser,
 } from "./utils";
 import { debouncedSpeakTest, speak } from "./tts";
 import { RTCPeer } from "./rtcpeer";
@@ -1095,7 +1096,7 @@ const vueApp = createApp(defineComponent({
             this.playMessageAudio(plainMsg, user.voicePitch, { speechText: speechMsg });
 
             if (user.id != this.myUserID)
-                await this.displayNotification(user.name + ": " + plainMsg, this.getAvatarSpriteForUser(user.id), user.id)
+                await this.displayNotification(user.name + ": " + plainMsg, getAvatarSpriteForUser(user), user.id)
 
             // write message to niconico style streams (if any)
             const niconicoMessageContainers = document.getElementsByClassName("nico-nico-messages-container")
@@ -2629,7 +2630,7 @@ const vueApp = createApp(defineComponent({
                     if (!streamUser) continue
                     const message = this.$t("msg.stream_start_notification", {userName: streamUser.name})
 
-                    const notification = await this.displayNotification(message, this.getAvatarSpriteForUser(newStream.userId), newStream.userId)
+                    const notification = await this.displayNotification(message, getAvatarSpriteForUser(this.roomSession.getUser(newStream.userId)), newStream.userId)
 
                     if (notification)
                         notification.addEventListener("click", (event) => {
@@ -3539,20 +3540,6 @@ const vueApp = createApp(defineComponent({
                 tab.close();
                 this.detachedStreamTabs[slotId] = null;
             }
-        },
-        getAvatarSpriteForUser(userId: string)
-        {
-            const user = this.roomSession.getUser(userId);
-            if (!user)
-            {
-                // I'm handling this case to fix a crash when a user that's streaming with vtuber mode on
-                // blocks another user. It would be better if vue didn't call getAvatarSpriteForUser() in
-                // the first place, but for some reason in the <img> element that refers to this function,
-                // :src seems to be evaluated before v-if? Maybe I'm missing something.
-                return ""
-            }
-            const character = user.character
-            return "characters/" + character.characterName + "/front-standing." + character.format
         },
         // TODO: used only for the room-object-editor, move it to the canvas component
         setRoomObject(objectIndex: number, property: string, value: number | string)

@@ -35,7 +35,7 @@
                 autoplay playsinline></video>
             <img class="vtuber-character"
                 v-if="streamSlot.streamIsVtuberMode"
-                :src="getAvatarSpriteForUser(streamSlot.userId)"
+                :src="streamSlot.userId ? getAvatarSpriteForUser(roomSession.getUser(streamSlot.userId)) : ''"
                 v-bind:class="{'jumping': streamSlot.isJumping}" />
             <div class="nico-nico-messages-container"
                     v-if="streamSlot.isNicoNicoMode">
@@ -184,7 +184,7 @@
 <script setup lang="ts">
 import { getCurrentInstance, ref } from 'vue'
 import { GikopoipoiPreferences, StreamSlotDto, VideoContainer } from '../types'
-import { adjustNiconicoMessagesFontSize, AudioProcessor } from '../utils'
+import { adjustNiconicoMessagesFontSize, AudioProcessor, getAvatarSpriteForUser } from '../utils'
 import { t } from 'i18next';
 import { RoomSession } from '../room-session';
 
