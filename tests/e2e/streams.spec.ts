@@ -232,6 +232,40 @@ test("video-only stream: the watcher receives and shows the video", async ({ bro
     await expectMediaFlowing(watcher.page, SLOT, { video: true, audio: false });
 });
 
+test("watcher whose connection to the gateway always fails gives up after 5 retries", async ({ browser }) =>
+{
+    const room = "yojouhan";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher.page, SLOT);
+
+    // Make every watch request to the gateway fail right away, like a blocked request does.
+    let watchRequests = 0;
+    await watcher.context.route("**/watch/**", route =>
+    {
+        watchRequests++;
+        return route.abort("blockedbyclient");
+    });
+
+    await watcher.page.locator("#take-stream-button-" + SLOT).click();
+
+    // The first attempt is followed by 5 retries, 1, 1, 2, 3 and 4 seconds apart, so they're all
+    // done in about 11 seconds.
+    await expect.poll(() => watchRequests, { timeout: 30_000 }).toBeGreaterThanOrEqual(6);
+    // Then the watcher gives up: no more attempts, and the stream is dropped and can be taken again.
+    await watcher.page.waitForTimeout(8_000);
+    expect(watchRequests).toBe(6);
+    await expect(watcher.page.locator("#drop-stream-button-" + SLOT)).toHaveCount(0);
+    await expect(watcher.page.locator("#take-stream-button-" + SLOT)).toBeVisible();
+
+    // Once the gateway is reachable again, taking the stream works.
+    await watcher.context.unroute("**/watch/**");
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+});
+
 // Must match publisherSocketReconnectGracePeriod in src/backend/main.ts
 const PUBLISHER_SOCKET_GRACE_PERIOD_MS = 15_000;
 

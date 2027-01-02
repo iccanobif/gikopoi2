@@ -2530,8 +2530,13 @@ const vueApp = createApp(defineComponent({
                 else if (this.takenStreams[slotId])
                 {
                     logToServer(new Date() + " " + this.myUserID + " Attempting to retake stream")
+                    // dropStream() resets the attempt counter, but this retake is part of the same
+                    // series of attempts: without keeping the count, a watcher whose connection
+                    // always fails would retry forever instead of giving up.
+                    const attempts = window.rtcPeerSlots[slotId].attempts
                     await this.dropStream(slotId)
                     this.takeStream(slotId)
+                    window.rtcPeerSlots[slotId].attempts = attempts
                 }
                 else
                 {
