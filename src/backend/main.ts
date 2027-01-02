@@ -49,6 +49,10 @@ if (settings.isBehindProxy)
 // server-ok-to-stream, and for a publisher whose connection dropped to reconnect.
 const publisherConnectTimeout = 15 * 1000
 const publisherReconnectGracePeriod = 20 * 1000
+// How long the stream of a publisher whose socket dropped (for example, because of a network
+// or Heroku router hiccup) is kept alive, waiting for the socket to reconnect. The publisher's
+// WebRTC connection to the media gateway doesn't depend on the socket.
+const publisherSocketReconnectGracePeriod = 15 * 1000
 
 // Initialize room states:
 let roomStates: RoomStateCollection = {};
@@ -211,13 +215,13 @@ io.on("connection", function (socket)
     const sendCurrentRoomState = () => sendRoomState(socket, user, rooms[user.roomId]);
     const sendNewUserInfo = () => userRoomEmit(user, "server-user-joined-room", toPlayerDto(user))
 
-    socket.on("disconnect", async function ()
+    socket.on("disconnect", async function (reason: string)
     {
         try
         {
             if (!user) return;
 
-            log.info("disconnect", user.id, "socket id:", socket.id)
+            log.info("disconnect", user.id, "socket id:", socket.id, "reason:", reason)
 
             if (user.socketId != socket.id)
             {
@@ -230,10 +234,17 @@ io.on("connection", function (socket)
             user.disconnectionTime = Date.now()
             user.socketId = null
 
-            await clearStream(user) // This also calls emitServerStats(), but only if the user was streaming...
+            // If the socket was closed on purpose (by the client, for example when logging out, or by the server)
+            // end the stream now, otherwise give the client some time to reconnect. A publisher whose stream is
+            // kept also stays in the room for the other users until then, so that the stream still has an owner.
+            const isStreamKept = reason != "client namespace disconnect" && reason != "server namespace disconnect"
+                && startPublisherSocketReconnectGracePeriod(user)
+            if (!isStreamKept)
+                await clearStream(user) // This also calls emitServerStats(), but only if the user was streaming...
             emitServerStats(user.areaId)
             await clearRoomListener(user)
-            userRoomEmit(user, "server-user-left-room", user.id);
+            if (!isStreamKept)
+                userRoomEmit(user, "server-user-left-room", user.id);
             quitJanken(user)
         }
         catch (exc)
@@ -1896,6 +1907,38 @@ function startPublisherReconnectGracePeriod(stream: StreamSlot)
             await clearStream(publisher)
         }
     }, publisherReconnectGracePeriod)
+}
+
+// Gives a publisher whose socket disconnected some time to reconnect it, then ends the
+// stream and removes the user from the room. Returns false if the user isn't streaming.
+// Nothing needs to be cancelled: if in the meantime the socket reconnects (disconnectionTime
+// is reset), nothing happens; if the stream ends for any other reason (stop, gateway
+// events...) it's left alone; if the user is removed (kick, ban, ghost cleanup), so is
+// everything else.
+function startPublisherSocketReconnectGracePeriod(user: Player): boolean
+{
+    const stream = roomStates[user.areaId][user.roomId].streams.find(s => s.publisher == user && s.isActive)
+    if (!stream) return false
+    const streamKey = stream.streamKey
+    const disconnectionTime = user.disconnectionTime
+    log.info(user.id, "publisher socket disconnected, waiting for it to reconnect", streamKey)
+    setTimeout(async () =>
+    {
+        try
+        {
+            if (!getUser(user.id) || !user.isGhost || user.disconnectionTime !== disconnectionTime)
+                return
+            log.info(user.id, "publisher socket didn't reconnect", streamKey)
+            if (stream.streamKey === streamKey && stream.isActive && stream.publisher == user)
+                await clearStream(user)
+            userRoomEmit(user, "server-user-left-room", user.id)
+        }
+        catch (exc)
+        {
+            logException(exc, user)
+        }
+    }, publisherSocketReconnectGracePeriod)
+    return true
 }
 
 // ---------------------------------------------------------------------------

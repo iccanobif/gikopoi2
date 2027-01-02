@@ -356,3 +356,23 @@ export async function stopMediaGapMonitor(page: Page): Promise<MediaGapReport>
         };
     });
 }
+
+// Closes the page's socket.io connection as if the network dropped it (the server sees a
+// "transport close", not a deliberate disconnection). The WebRTC connections are untouched.
+// With reconnect: false, socket.io's automatic reconnection is disabled first, so the socket
+// stays down.
+export async function dropSocket(page: Page, options: { reconnect: boolean })
+{
+    await page.evaluate((reconnect) =>
+    {
+        const socket = (window as any).vueApp._instance.proxy.roomSession.socket;
+        if (!reconnect)
+            socket.io.reconnection(false);
+        socket.io.engine.close();
+    }, options.reconnect);
+}
+
+export async function isSocketConnected(page: Page): Promise<boolean>
+{
+    return await page.evaluate(() => !!(window as any).vueApp._instance.proxy.roomSession.socket?.connected);
+}

@@ -1,11 +1,13 @@
 import { Browser, expect, test } from "@playwright/test";
 import {
     changeRoom,
+    dropSocket,
     dropStream,
     expectMediaFlowing,
     expectMediaNotFlowing,
     expectSlotOff,
     getInboundStats,
+    isSocketConnected,
     newUser,
     setUserAllowedToWatch,
     slotTitle,
@@ -212,4 +214,67 @@ test("audio-only stream: the watcher receives audio", async ({ browser }) =>
     await expect(watcher.page.locator("#volume-" + SLOT)).toBeVisible();
     await expect(watcher.page.locator("#video-container-" + SLOT)).toBeHidden();
     await expectMediaFlowing(watcher.page, SLOT, { video: false, audio: true });
+});
+
+// Must match publisherSocketReconnectGracePeriod in src/backend/main.ts
+const PUBLISHER_SOCKET_GRACE_PERIOD_MS = 15_000;
+
+test("publisher's socket drops and reconnects quickly: the stream keeps going", async ({ browser }) =>
+{
+    const room = "densha";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+
+    await dropSocket(publisher.page, { reconnect: true });
+    await expect.poll(() => isSocketConnected(publisher.page)).toBe(false);
+    await expect(slotTitle(watcher.page, SLOT)).toContainText(publisher.name);
+    await expect.poll(() => isSocketConnected(publisher.page), { timeout: 10_000 }).toBe(true);
+
+    // Wait until the grace period would have expired, then check that nothing was torn down.
+    await watcher.page.waitForTimeout(PUBLISHER_SOCKET_GRACE_PERIOD_MS + 3_000);
+    await expect(slotTitle(watcher.page, SLOT)).toContainText(publisher.name);
+    await expect(watcher.page.locator("#drop-stream-button-" + SLOT)).toBeVisible();
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+    // The publisher's client still considers itself streaming, consistently with the server.
+    await expect(publisher.page.locator("#stop-streaming-button-" + SLOT)).toBeVisible();
+    await expect(slotTitle(publisher.page, SLOT)).toContainText(publisher.name);
+    await expect(publisher.page.locator(".big-red-alert")).toHaveCount(0);
+
+    // Stopping the stream still works after the reconnection.
+    await stopStream(publisher.page, SLOT);
+    await expectSlotOff(watcher.page, SLOT);
+    await expectMediaNotFlowing(watcher.page);
+});
+
+test("publisher's socket drops and doesn't reconnect: the stream ends after the grace period", async ({ browser }) =>
+{
+    const room = "konbini";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+
+    const droppedAt = Date.now();
+    await dropSocket(publisher.page, { reconnect: false });
+    await expect.poll(() => isSocketConnected(publisher.page)).toBe(false);
+
+    // During the grace period the stream is still live for the watcher.
+    // The publisher stays in the room meanwhile, so the slot still shows their name.
+    await watcher.page.waitForTimeout(PUBLISHER_SOCKET_GRACE_PERIOD_MS / 2);
+    await expect(slotTitle(watcher.page, SLOT)).toContainText(publisher.name);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+
+    await expect(slotTitle(watcher.page, SLOT)).toHaveText("OFF", { timeout: PUBLISHER_SOCKET_GRACE_PERIOD_MS + 10_000 });
+    expect(Date.now() - droppedAt).toBeGreaterThanOrEqual(PUBLISHER_SOCKET_GRACE_PERIOD_MS - 1_000);
+    await expectSlotOff(watcher.page, SLOT);
+    await expectMediaNotFlowing(watcher.page);
+    await expect(watcher.page.locator("#start-video-streaming-button-" + SLOT)).toBeVisible();
 });

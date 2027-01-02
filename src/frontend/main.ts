@@ -3572,7 +3572,7 @@ const vueApp = createApp(defineComponent({
                 if (!tab) return // TS quick fix
                 this.detachedStreamTabs[slotId] = tab;
                 const streamSlot = this.streams[slotId];
-                const newTabTitle = this.$t("ui.label_stream", {index: slotId + 1}) + " " + this.roomSession.state.users[streamSlot.userId!].name;
+                const newTabTitle = this.$t("ui.label_stream", {index: slotId + 1}) + " " + (this.roomSession.state.users[streamSlot.userId!]?.name ?? "");
                 tab.onload = () => {
                     tab.document.title = newTabTitle;
                     tab.document.body.appendChild(videoContainer);
