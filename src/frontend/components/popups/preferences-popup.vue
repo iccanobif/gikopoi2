@@ -445,11 +445,14 @@ onMounted(() => {
         return
 
     refreshTTSVoices()
-    window.speechSynthesis.addEventListener('voiceschanged', refreshTTSVoices)
+    // On some browsers (e.g. iOS 15 Safari) speechSynthesis isn't an EventTarget and doesn't
+    // have addEventListener(), but the onvoiceschanged property works everywhere.
+    window.speechSynthesis.onvoiceschanged = refreshTTSVoices
 })
 
 onBeforeUnmount(() => {
-    window.speechSynthesis?.removeEventListener('voiceschanged', refreshTTSVoices)
+    if (window.speechSynthesis?.onvoiceschanged === refreshTTSVoices)
+        window.speechSynthesis.onvoiceschanged = null
 })
 
 const siteLanguageRestricted = siteAreas.find(area => area.id === props.preferences.areaId)?.restrictLanguage || false
