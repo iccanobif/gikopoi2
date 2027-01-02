@@ -3420,7 +3420,7 @@ const vueApp = createApp(defineComponent({
                 speechSynthesis.cancel()
         },
         changeVoice() {
-            speak(this.$t("test"), this.preferences.ttsVoiceURI, this.voiceVolume)
+            speak(this.$t("test"), this.preferences.ttsVoiceURI, this.preferences.voiceVolume)
         },
         changeVoiceVolume(newValue: number) {
             setAndPersist(this.preferences, "voiceVolume", newValue)
