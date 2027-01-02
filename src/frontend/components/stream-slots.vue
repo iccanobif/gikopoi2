@@ -187,6 +187,7 @@ import { GikopoipoiPreferences, StreamSlotDto, VideoContainer } from '../types'
 import { adjustNiconicoMessagesFontSize, AudioProcessor, getAvatarSpriteForUser } from '../utils'
 import { t } from 'i18next';
 import { RoomSession } from '../room-session';
+import { setAndPersist } from '../preferences';
 
 const props = defineProps<{
     preferences: GikopoipoiPreferences
@@ -304,5 +305,20 @@ function playVideo(event: MouseEvent)
     video.play();
 }
 
+function changeStreamVolume(streamSlotId: number, event: Event)
+{
+    const volumeSlider = event.target as HTMLInputElement | null
+    if (!volumeSlider)
+        return
+
+    const volume = parseFloat(volumeSlider.value)
+
+    inboundAudioProcessors.value[streamSlotId].setVolume(volume)
+
+    setAndPersist(props.preferences, "slotVolume", {
+        ...props.preferences.slotVolume,
+        [streamSlotId]: volume,
+    })
+}
 
 </script>

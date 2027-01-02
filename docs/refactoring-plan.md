@@ -90,7 +90,7 @@ After popup stabilization:
 - [x] toggleVideoSlotPinStatus
 - [x] playVideo()
 - [x] getAvatarSpriteForUser() (moved to utils.ts, shared with main.ts)
-- [ ] changeStreamVolume()
+- [x] changeStreamVolume()
 - [ ] onPanChanged()
 - [ ] resetPan()
 - [ ] onCompressionChanged()

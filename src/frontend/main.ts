@@ -3205,21 +3205,6 @@ const vueApp = createApp(defineComponent({
 
             this.wantToStartStreaming();
         },
-        changeStreamVolume(streamSlotId: number, event: Event)
-        {
-            const volumeSlider = event.target as HTMLInputElement | null
-            if (!volumeSlider)
-                return
-
-            const volume = parseFloat(volumeSlider.value)
-
-            this.inboundAudioProcessors[streamSlotId].setVolume(volume)
-
-            setAndPersist(this.preferences, "slotVolume", {
-                ...this.preferences.slotVolume,
-                [streamSlotId]: volume,
-            })
-        },
         changeSoundEffectVolume(newVolume: number)
         {
             setAndPersist(this.preferences, "soundEffectVolume", newVolume)
