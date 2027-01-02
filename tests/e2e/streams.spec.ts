@@ -218,6 +218,20 @@ test("audio-only stream: the watcher receives audio", async ({ browser }) =>
     await expectMediaFlowing(watcher.page, SLOT, { video: false, audio: true });
 });
 
+test("video-only stream: the watcher receives and shows the video", async ({ browser }) =>
+{
+    const room = "yaneura";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT, { mode: "video" });
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+
+    await expect(watcher.page.locator("#received-video-" + SLOT)).toBeVisible();
+    await expectMediaFlowing(watcher.page, SLOT, { video: true, audio: false });
+});
+
 // Must match publisherSocketReconnectGracePeriod in src/backend/main.ts
 const PUBLISHER_SOCKET_GRACE_PERIOD_MS = 15_000;
 

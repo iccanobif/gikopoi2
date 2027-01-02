@@ -2989,21 +2989,38 @@ const vueApp = createApp(defineComponent({
             const videoElement = document.getElementById("received-video-" + streamSlotId) as HTMLVideoElement
             videoElement.play();
 
+            // The connection always asks for both audio and video, so there's a "track" event for
+            // each kind, even when the stream doesn't have it (e.g. the audio of a video-only stream,
+            // which the media gateway answers as inactive). Only the kinds the stream has are added
+            // to the media stream shown in the video element.
+            const stream = new MediaStream()
+            const streamHasKind: Record<string, boolean> = {
+                audio: !!this.streams[streamSlotId].withSound,
+                video: !!this.streams[streamSlotId].withVideo,
+            }
+
             rtcPeer!.conn!.addEventListener(
                 "track",
                 async (event) =>
                 {
                     try
                     {
-                        this.clientSideStreamData[streamSlotId].isListenerConnected = true
+                        if (!streamHasKind[event.track.kind]) return
 
-                        const stream = event.streams[0]
-                        videoElement.srcObject = stream;
-                        
-                        $( "#video-container-" + streamSlotId ).resizable({
-                            aspectRatio: true,
-                            resize: adjustNiconicoMessagesFontSize
-                        })
+                        stream.addTrack(event.track)
+
+                        if (videoElement.srcObject !== stream)
+                        {
+                            this.clientSideStreamData[streamSlotId].isListenerConnected = true
+                            videoElement.srcObject = stream;
+
+                            $( "#video-container-" + streamSlotId ).resizable({
+                                aspectRatio: true,
+                                resize: adjustNiconicoMessagesFontSize
+                            })
+                        }
+
+                        if (event.track.kind != "audio") return
 
                         if (this.inboundAudioProcessors[streamSlotId])
                         {
@@ -3040,8 +3057,7 @@ const vueApp = createApp(defineComponent({
                     {
                         console.error(exc)
                     }
-                },
-                { once: true }
+                }
             );
             this.roomSession.socket!.emit("user-want-to-take-stream", streamSlotId);
         },

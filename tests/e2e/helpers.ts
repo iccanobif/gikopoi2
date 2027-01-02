@@ -185,10 +185,27 @@ export async function receivedVideoHasSrcObject(page: Page, slot: number): Promi
     });
 }
 
-// Asserts that inbound media keeps increasing on the watcher page.
+// What the slot's <video> element is playing: the live tracks of its srcObject, and whether it
+// has video frames to show.
+export async function getReceivedVideoElementState(page: Page, slot: number): Promise<{ tracks: string[], showsVideo: boolean }>
+{
+    return await page.locator("#received-video-" + slot).evaluate((v: HTMLVideoElement) =>
+    {
+        const stream = v.srcObject as MediaStream | null;
+        const tracks = stream ? stream.getTracks().filter(t => t.readyState == "live").map(t => t.kind).sort() : [];
+        return { tracks, showsVideo: v.videoWidth > 0 };
+    });
+}
+
+// Asserts that inbound media keeps increasing on the watcher page, and that the slot's <video>
+// element plays exactly the expected kinds of media.
 export async function expectMediaFlowing(page: Page, slot: number, kinds: { video: boolean, audio: boolean })
 {
     await expect.poll(() => receivedVideoHasSrcObject(page, slot), { timeout: 30_000 }).toBe(true);
+
+    const expectedTracks = [...(kinds.audio ? ["audio"] : []), ...(kinds.video ? ["video"] : [])];
+    await expect.poll(() => getReceivedVideoElementState(page, slot), { timeout: 30_000 })
+        .toEqual({ tracks: expectedTracks, showsVideo: kinds.video });
 
     // Wait for the first packets, then check that the counters keep growing.
     await expect.poll(async () =>
