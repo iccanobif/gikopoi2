@@ -183,10 +183,10 @@
 
 <script setup lang="ts">
 import { getCurrentInstance, ref } from 'vue'
-import { GikopoipoiPreferences, StreamSlotDto, VideoContainer } from '../../types'
-import { adjustNiconicoMessagesFontSize, AudioProcessor } from '../../utils'
+import { GikopoipoiPreferences, StreamSlotDto, VideoContainer } from '../types'
+import { adjustNiconicoMessagesFontSize, AudioProcessor } from '../utils'
 import { t } from 'i18next';
-import { RoomSession } from '../../room-session';
+import { RoomSession } from '../room-session';
 
 const props = defineProps<{
     preferences: GikopoipoiPreferences
