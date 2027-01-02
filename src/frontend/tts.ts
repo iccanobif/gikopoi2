@@ -77,6 +77,10 @@ export function speak(message: string, voiceURI: string, volume: number, pitch: 
         return
     }
 
+    // Some browsers (e.g. some Android ones) don't have the Web Speech API at all
+    if (!window.speechSynthesis)
+        return
+
     const allVoices = speechSynthesis.getVoices()
 
     if (allVoices.length == 0)
