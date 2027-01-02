@@ -37,6 +37,18 @@ const maximumUsersPerIpPerArea = 2
 
 const appVersion = Number.parseInt(readFileSync("version").toString())
 
+// Clients older than this use Janus for streams and can't talk to the media gateway.
+// Clients only report their version in the socket handshake since after version 760, so
+// clients that don't report it (including early 760 ones, which can't be told apart
+// from older ones) are considered too old.
+const minimumClientVersionForStreams = 760
+
+function getClientVersion(socket: Socket): number
+{
+    const version = Number(socket.handshake.auth?.clientVersion)
+    return Number.isFinite(version) ? version : 0
+}
+
 log.setLevel(log.levels.INFO)
 
 console.log("Gikopoipoi (version " + appVersion + ")")
@@ -570,6 +582,14 @@ io.on("connection", function (socket)
                      "streamIsVtuberMode:", streamIsVtuberMode,
                      JSON.stringify(info))
 
+            if (getClientVersion(socket) < minimumClientVersionForStreams)
+            {
+                // page_refresh_required is used because old clients already have a translation for it
+                log.info("ERROR server-not-ok-to-stream", "client too old", user.id, getClientVersion(socket))
+                socket.emit("server-not-ok-to-stream", "page_refresh_required")
+                return
+            }
+
             if (!getUser(user.id))
             {
                 log.info("ERROR server-not-ok-to-stream", "start_stream_user_does_not_exist", user.id, user.roomId, streamSlotId)
@@ -710,6 +730,17 @@ io.on("connection", function (socket)
             log.info("user-want-to-take-stream", user.id, streamSlotId)
 
             if (streamSlotId === undefined) return;
+
+            if (getClientVersion(socket) < minimumClientVersionForStreams)
+            {
+                log.info("server-not-ok-to-take-stream", "client too old", user.id, streamSlotId, getClientVersion(socket))
+                socket.emit("server-not-ok-to-take-stream", streamSlotId);
+                // Old clients don't show anything when they get server-not-ok-to-take-stream, so also tell
+                // them why in the chat log. page_refresh_required is used because they already have a translation for it.
+                socket.emit("server-system-message", "page_refresh_required")
+                return
+            }
+
             const roomState = roomStates[user.areaId][user.roomId];
             const stream = roomState.streams[streamSlotId];
             const gateway = stream && getGateway(stream.gatewayId)

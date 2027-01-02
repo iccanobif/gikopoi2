@@ -261,6 +261,8 @@ Watcher connect and disconnect events are not needed: the backend already knows 
 
 Steps 3 and 4 are a single protocol cut-over: there is no plan to run Janus and the gateway side by side, since both the client and the server change together in one release.
 
+`[completed]` Tabs opened before the cut-over keep running the Janus client, which silently ignores gateway grants. Clients now report their version in the socket handshake (`auth.clientVersion`), and the backend refuses `user-want-to-stream` and `user-want-to-take-stream` from clients older than `minimumClientVersionForStreams` (760). Clients that don't report a version count as too old: early 760 clients can't be told apart from older ones. The refusal uses the `page_refresh_required` message, which old clients already have translations for: an alert for publishers (`server-not-ok-to-stream`), a system message in the chat log for watchers (with `server-not-ok-to-take-stream`).
+
 ### Streams survive backend restarts
 The Node backend restarts every day, and today every stream dies when it does. The media itself does not depend on the backend: it flows browser → gateway → browser, and the gateway keeps running. Streams die only because the backend keeps stream slots in memory and forgets them. After a restart it broadcasts empty slots, and the frontend's `updateCurrentRoomStreams()` reacts by calling `stopStreaming()` for the publisher and dropping the stream for watchers.
 

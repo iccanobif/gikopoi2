@@ -134,6 +134,8 @@ export class RoomSession {
 
     this.socket = io({
       extraHeaders: { "private-user-id": this.myPrivateUserID },
+      // The backend refuses stream requests from clients that are too old
+      auth: { clientVersion: window.EXPECTED_SERVER_VERSION },
       closeOnBeforeunload: false,
     });
     this.state.connectionLost = false;

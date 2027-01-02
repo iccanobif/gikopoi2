@@ -8,6 +8,7 @@ import {
     expectSlotOff,
     getInboundStats,
     isSocketConnected,
+    login,
     newUser,
     setUserAllowedToWatch,
     slotTitle,
@@ -15,6 +16,7 @@ import {
     stopStream,
     takeStream,
     TestUser,
+    uniqueName,
     waitForStreamReady,
 } from "./helpers";
 
@@ -277,4 +279,53 @@ test("publisher's socket drops and doesn't reconnect: the stream ends after the 
     await expectSlotOff(watcher.page, SLOT);
     await expectMediaNotFlowing(watcher.page);
     await expect(watcher.page.locator("#start-video-streaming-button-" + SLOT)).toBeVisible();
+});
+
+test("clients older than the minimum version can't start or take streams", async ({ browser }) =>
+{
+    const room = "kyougijou";
+    const publisher = await user(browser, "pub", room);
+
+    // Pretend to be an old client: the version a client reports comes from server_generated_bundle.js.
+    const oldClientContext = await browser.newContext({ permissions: ["camera", "microphone"], locale: "en-US" });
+    await oldClientContext.addInitScript(() => localStorage.setItem("showNotifications", "false"));
+    await oldClientContext.route("**/api/server_generated_bundle.js", async route =>
+    {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(/window\.EXPECTED_SERVER_VERSION = .*/, "window.EXPECTED_SERVER_VERSION = 759");
+        await route.fulfill({ response, body });
+    });
+    const oldClientPage = await oldClientContext.newPage();
+    const oldClient: TestUser = { name: uniqueName("old"), context: oldClientContext, page: oldClientPage };
+    users.push(oldClient);
+    await login(oldClientPage, oldClient.name, room);
+
+    const refreshMessage = "An update is ready, so please refresh this page.";
+
+    // Taking a stream is refused, and the reason is written in the chat log.
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(oldClientPage, SLOT);
+    await oldClientPage.locator("#take-stream-button-" + SLOT).click();
+    await expect(oldClientPage.locator("#chatLog .system-message", { hasText: refreshMessage })).toBeVisible();
+    await expect(oldClientPage.locator("#drop-stream-button-" + SLOT)).toHaveCount(0);
+    await expectMediaNotFlowing(oldClientPage);
+
+    // Starting a stream is refused with an alert.
+    await stopStream(publisher.page, SLOT);
+    await expectSlotOff(oldClientPage, SLOT);
+    await oldClientPage.locator("#start-video-streaming-button-" + SLOT).click();
+    const settingsPopup = oldClientPage.locator("#outbound-stream-settings-popup");
+    await expect(settingsPopup).toBeVisible();
+    await settingsPopup.locator("#stream-form-video-sound-mode").check();
+    await settingsPopup.locator("#stream-form-screen-capture").uncheck();
+    await settingsPopup.locator(".popup-buttons button").first().click();
+    const deviceRadios = oldClientPage.locator("input[name=audio-device], input[name=video-device]");
+    await expect(deviceRadios.first()).toBeVisible();
+    for (const name of ["audio-device", "video-device"])
+        await oldClientPage.locator(`input[name=${name}]`).first().check();
+    await deviceRadios.first().locator("xpath=ancestor::fieldset[contains(@class, 'popup')]")
+        .locator(".popup-buttons button").first().click();
+    await expect(oldClientPage.locator("#dialog-popup", { hasText: refreshMessage })).toBeVisible();
+    await expectSlotOff(publisher.page, SLOT);
+    await expect(oldClientPage.locator("#stop-streaming-button-" + SLOT)).toHaveCount(0);
 });
