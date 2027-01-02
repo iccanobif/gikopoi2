@@ -1,0 +1,215 @@
+import { Browser, expect, test } from "@playwright/test";
+import {
+    changeRoom,
+    dropStream,
+    expectMediaFlowing,
+    expectMediaNotFlowing,
+    expectSlotOff,
+    getInboundStats,
+    newUser,
+    setUserAllowedToWatch,
+    slotTitle,
+    startStream,
+    stopStream,
+    takeStream,
+    TestUser,
+    waitForStreamReady,
+} from "./helpers";
+
+// End-to-end tests for streams. They go through the UI only and observe media with getStats(),
+// so they should pass with any media server implementation behind the backend.
+//
+// Every test spawns its users in a room of its own (using the ?roomid= URL parameter), so that
+// tests running in parallel don't see each other's streams.
+
+const SLOT = 0;
+const AV = { video: true, audio: true };
+
+let users: TestUser[] = [];
+
+test.afterEach(async () =>
+{
+    for (const u of users)
+        await u.context.close().catch(() => {});
+    users = [];
+});
+
+async function user(browser: Browser, prefix: string, roomId: string)
+{
+    const u = await newUser(browser, prefix, roomId);
+    users.push(u);
+    return u;
+}
+
+test("video+audio stream: a watcher in the same room receives media", async ({ browser }) =>
+{
+    const room = "bar";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT, { mode: "video_sound" });
+    await expect(slotTitle(watcher.page, SLOT)).toContainText(publisher.name);
+    await waitForStreamReady(watcher.page, SLOT);
+
+    await takeStream(watcher.page, SLOT);
+    await expect(watcher.page.locator("#received-video-" + SLOT)).toBeVisible();
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+});
+
+test("publisher stops the stream: the watcher's stream ends", async ({ browser }) =>
+{
+    const room = "bar_giko";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+
+    await stopStream(publisher.page, SLOT);
+
+    await expectSlotOff(watcher.page, SLOT);
+    await expectSlotOff(publisher.page, SLOT);
+    await expectMediaNotFlowing(watcher.page);
+    // The slot is free again
+    await expect(watcher.page.locator("#start-video-streaming-button-" + SLOT)).toBeVisible();
+});
+
+test("two watchers of the same stream both receive media", async ({ browser }) =>
+{
+    const room = "enkai";
+    const publisher = await user(browser, "pub", room);
+    const watcher1 = await user(browser, "watch1", room);
+    const watcher2 = await user(browser, "watch2", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher1.page, SLOT);
+    await waitForStreamReady(watcher2.page, SLOT);
+
+    await takeStream(watcher1.page, SLOT);
+    await expectMediaFlowing(watcher1.page, SLOT, AV);
+
+    await takeStream(watcher2.page, SLOT);
+    await expectMediaFlowing(watcher2.page, SLOT, AV);
+    // The first watcher still receives media after the second one joined
+    await expectMediaFlowing(watcher1.page, SLOT, AV);
+});
+
+test("publisher changes room: the stream stops for the watcher", async ({ browser }) =>
+{
+    const room = "izakaya774";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+
+    await changeRoom(publisher.page, "kyougijou");
+
+    await expectSlotOff(watcher.page, SLOT);
+    await expectMediaNotFlowing(watcher.page);
+    // The publisher isn't streaming anymore in the new room either
+    await expect(publisher.page.locator("#stop-streaming-button-" + SLOT)).toHaveCount(0);
+});
+
+test("watcher drops the stream and takes it again", async ({ browser }) =>
+{
+    const room = "jinja";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+
+    await dropStream(watcher.page, SLOT);
+    await expect(watcher.page.locator("#video-container-" + SLOT)).toBeHidden();
+    await expectMediaNotFlowing(watcher.page);
+
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+});
+
+test("private stream: only allowed users can watch, revoking stops their media", async ({ browser }) =>
+{
+    const room = "taiikukan";
+    const publisher = await user(browser, "pub", room);
+    const allowed = await user(browser, "allowed", room);
+    const notAllowed = await user(browser, "notallowed", room);
+
+    await startStream(publisher.page, SLOT, { specificUsers: true });
+    await expect(slotTitle(allowed.page, SLOT)).toContainText(publisher.name);
+    await expect(slotTitle(notAllowed.page, SLOT)).toContainText(publisher.name);
+
+    // Nobody is allowed yet: no take button for anyone.
+    await expect(allowed.page.locator("#take-stream-button-" + SLOT)).toHaveCount(0);
+    await expect(notAllowed.page.locator("#take-stream-button-" + SLOT)).toHaveCount(0);
+
+    await setUserAllowedToWatch(publisher.page, allowed.name, true);
+
+    await waitForStreamReady(allowed.page, SLOT);
+    await takeStream(allowed.page, SLOT);
+    await expectMediaFlowing(allowed.page, SLOT, AV);
+
+    // The other user still can't take the stream and doesn't receive anything.
+    await expect(notAllowed.page.locator("#take-stream-button-" + SLOT)).toHaveCount(0);
+    await expect(notAllowed.page.locator("#video-container-" + SLOT)).toBeHidden();
+    const notAllowedStats = await getInboundStats(notAllowed.page);
+    expect(notAllowedStats.audioBytes + notAllowedStats.videoBytes).toBe(0);
+
+    await setUserAllowedToWatch(publisher.page, allowed.name, false);
+
+    await expect(allowed.page.locator("#video-container-" + SLOT)).toBeHidden();
+    await expect(allowed.page.locator("#take-stream-button-" + SLOT)).toHaveCount(0);
+    await expectMediaNotFlowing(allowed.page);
+});
+
+test("publisher's tab closes abruptly: the slot becomes free again", async ({ browser }) =>
+{
+    test.setTimeout(180_000);
+    const room = "karaoke_box";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT);
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+    await expectMediaFlowing(watcher.page, SLOT, AV);
+
+    // Crash the publisher's renderer process: no beforeunload, no "stop stream" message.
+    const cdp = await publisher.context.newCDPSession(publisher.page);
+    const closedAt = Date.now();
+    // Page.crash never gets a response (the target is gone), so don't wait for it.
+    cdp.send("Page.crash").catch(() => {});
+    await publisher.page.waitForEvent("crash", { timeout: 10_000 });
+
+    // The socket.io connection dies with the renderer, so the backend should notice quickly;
+    // the timeout is generous enough to also cover socket.io's ping timeout (25s + 60s).
+    await expect(slotTitle(watcher.page, SLOT)).toHaveText("OFF", { timeout: 100_000 });
+    const elapsed = Date.now() - closedAt;
+    test.info().annotations.push({ type: "slot freed after", description: elapsed + " ms" });
+    console.log("Publisher crash: slot freed after " + elapsed + " ms");
+    await expectSlotOff(watcher.page, SLOT);
+    await expect(watcher.page.locator("#start-video-streaming-button-" + SLOT)).toBeVisible();
+    await expectMediaNotFlowing(watcher.page);
+});
+
+test("audio-only stream: the watcher receives audio", async ({ browser }) =>
+{
+    const room = "school_international";
+    const publisher = await user(browser, "pub", room);
+    const watcher = await user(browser, "watch", room);
+
+    await startStream(publisher.page, SLOT, { mode: "sound" });
+    await waitForStreamReady(watcher.page, SLOT);
+    await takeStream(watcher.page, SLOT);
+
+    // No video is shown for an audio-only stream, but the audio controls are.
+    await expect(watcher.page.locator("#volume-" + SLOT)).toBeVisible();
+    await expect(watcher.page.locator("#video-container-" + SLOT)).toBeHidden();
+    await expectMediaFlowing(watcher.page, SLOT, { video: false, audio: true });
+});

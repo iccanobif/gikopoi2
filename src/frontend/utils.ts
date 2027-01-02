@@ -1,4 +1,4 @@
-import type { ClientRoom, ImageLayer, DeviceInfo } from './types'
+import type { ClientRoom, ImageLayer, DeviceInfo, StreamMode } from './types'
 import mitt from "mitt";
 
 export const BLOCK_WIDTH = 80
@@ -515,6 +515,36 @@ export function requestNotificationPermission(): Promise<NotificationPermission>
         if (promise)
             promise.then(resolve)
     })
+}
+
+export interface StreamSources
+{
+    withVideo: boolean
+    withSound: boolean
+    withScreenCapture: boolean // video from the screen
+    withScreenCaptureAudio: boolean // sound from the screen
+    needsVideoDevice: boolean // a camera must be selected
+    needsAudioDevice: boolean // a microphone must be selected
+}
+
+// Where the video and the sound of an outbound stream come from. streamScreenCapture and
+// streamScreenCaptureAudio keep their value when they don't apply (for example, screen audio
+// stays true after turning screen capture off, or in a video only stream), so always use
+// this function instead of reading them directly.
+export function getStreamSources(settings: { streamMode: StreamMode, streamScreenCapture: boolean, streamScreenCaptureAudio: boolean }): StreamSources
+{
+    const withVideo = settings.streamMode != "sound"
+    const withSound = settings.streamMode != "video"
+    const withScreenCapture = withVideo && settings.streamScreenCapture
+    const withScreenCaptureAudio = withScreenCapture && withSound && settings.streamScreenCaptureAudio
+    return {
+        withVideo,
+        withSound,
+        withScreenCapture,
+        withScreenCaptureAudio,
+        needsVideoDevice: withVideo && !withScreenCapture,
+        needsAudioDevice: withSound && !withScreenCaptureAudio,
+    }
 }
 
 export async function getDeviceList(includeAudioDevices: boolean, includeVideoDevices: boolean): Promise<DeviceInfo[]>

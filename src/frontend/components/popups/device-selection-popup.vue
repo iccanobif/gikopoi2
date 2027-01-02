@@ -32,7 +32,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import type { DeviceInfo, DeviceSelection, GikopoipoiPreferences } from '../../types'
-import { showAlert } from '../../utils';
+import { getStreamSources, showAlert } from '../../utils';
 import i18next from 'i18next';
 import { registerPopupCloseHandle, unregisterPopupCloseHandle } from '../../popup-close-bus';
 
@@ -108,8 +108,9 @@ onBeforeUnmount(() => {
 function confirm() {
 
     // Validate device selection
-    if ((props.preferences.streamMode != "sound" && !deviceSelection.value.selectedVideoDeviceId && !props.preferences.streamScreenCapture)
-        || (props.preferences.streamMode != "video" && !deviceSelection.value.selectedAudioDeviceId && !props.preferences.streamScreenCaptureAudio)) {
+    const sources = getStreamSources(props.preferences)
+    if ((sources.needsVideoDevice && !deviceSelection.value.selectedVideoDeviceId)
+        || (sources.needsAudioDevice && !deviceSelection.value.selectedAudioDeviceId)) {
         showAlert(i18next.t("msg.error_didnt_select_device"));
         return;
     }
