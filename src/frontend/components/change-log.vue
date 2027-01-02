@@ -10,6 +10,7 @@ const { i18next } = useTranslation()
         </div>
         <div class="changelog">
             <h3>更新ログ</h3>
+2027/01/02: 配信機能を作り直した。何か問題があれば報告してください。<br/>
 2026/12/31: 新しいUIテーマ「フラッシュ」を追加しました（設定画面で選べます）。<br/>
 2026/11/03: ネタバレ防止タグを実施しました（[[spoiler]]でテキストを囲むとネタバレとして扱われます）。<br/>
 2026/10/17: 新しいキャラと部屋を追加しました。<br/>
@@ -151,6 +152,7 @@ You must be at least 16 years of age to enter.
         </div>
         <div class="changelog">
             <h3>Change Log</h3>
+2027/01/02: Rebuilt the streaming feature. If you notice any issue please let me know.<br/>
 2026/12/31: Added a new UI theme, "Flashpoi" (selectable in the preferences).<br/>
 2026/11/03: Added spoiler tags (write text as [[spoiler]]).<br/>
 2026/10/17: Added a new character and room.<br/>
